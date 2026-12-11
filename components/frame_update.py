@@ -7,6 +7,7 @@ from const.texts import TEXTS
 from utils.state import AppState
 from utils.logger import logger
 from utils.periodic import run_periodically
+from services.client_files import ManifestItemError, client_matches, needs_download, save_verified
 from utils.launcher_settings import get_verified_manifest_hash, set_verified_manifest_hash
 import threading
 import requests
@@ -23,9 +24,10 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None):
     on_client_update(): se llama una vez por cada manifest nuevo detectado
     mientras el launcher está abierto (para avisar desde la bandeja).
     """
-    # busy: hay una verificación en curso. pending: el manifest publicado no es
-    # el último que se verificó en esta PC. notified: hash ya avisado.
-    status = {"busy": False, "pending": False, "notified": None}
+    # busy: hay una verificación en curso. pending: hay archivos distintos a los
+    # publicados. notified: hash ya avisado. outdated: manifest con el que ya se
+    # comparó y el cliente estaba desactualizado.
+    status = {"busy": False, "pending": False, "notified": None, "outdated": None}
 
     def get_txt(key, default=""):
         lang = state.lang.get()
@@ -64,13 +66,6 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None):
                 progress_bar.set(progress)
         frame1.after(0, _update)
 
-    def calcular_sha256(path):
-        sha256 = hashlib.sha256()
-        with open(path, "rb") as f:
-            for bloque in iter(lambda: f.read(8192), b""):
-                sha256.update(bloque)
-        return sha256.hexdigest()
-    
     def iniciar_update():
         if status["busy"]:
             return
@@ -107,49 +102,43 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None):
 
             txt_verifying_label = get_txt("verifying", "Verificando")
             txt_downloading_label = get_txt("downloading", "Descargando")
-            faltantes = []
+            fallidos = []
 
             for i, item in enumerate(archivos):
                 path_local = item["path"]
-                hash_remoto = item["sha256"]
-                
                 path_local_norm = os.path.normpath(path_local)
                 progress_val = i / total
                 update_ui_status(f"{txt_verifying_label} ({i+1}/{total}): {path_local_norm}", progress_val)
 
-                # Check de existencia y Hash
-                descargar = False
-                if not os.path.exists(path_local_norm):
-                    descargar = True
-                else:
-                    if calcular_sha256(path_local_norm) != hash_remoto:
-                        descargar = True
-
-                # Descarga real si hace falta
-                if descargar:
+                # Descarga solo si falta o es distinto del publicado
+                if needs_download(item):
                     update_ui_status(f"{txt_downloading_label} ({i+1}/{total}): {path_local_norm}", progress_val)
-                    
-                    directorio = os.path.dirname(path_local_norm)
-                    if directorio:
-                        os.makedirs(directorio, exist_ok=True)
-                    
+
                     url_relativa = urllib.parse.quote(path_local.replace("\\", "/"))
                     file_url = CLIENT_URL + url_relativa
-                    
+
                     r_file = requests.get(file_url, headers=headers, timeout=30)
                     if r_file.status_code == 404:
                         # Archivo listado en el manifest pero ausente en el servidor:
-                        # se saltea para no cortar toda la verificación.
-                        logger.warning(f"No existe en el servidor (404), se omite: {file_url}")
-                        faltantes.append(path_local)
+                        # se sigue con el resto y al final se informa el error.
+                        logger.warning(f"No existe en el servidor (404): {file_url}")
+                        fallidos.append(path_local)
                         continue
                     r_file.raise_for_status()
 
-                    with open(path_local_norm, "wb") as f:
-                        f.write(r_file.content)
+                    try:
+                        save_verified(item, r_file.content)
+                    except ManifestItemError:
+                        logger.warning(f"Lo descargado no coincide con el manifest: {file_url}")
+                        fallidos.append(path_local)
 
-            if faltantes:
-                logger.warning(f"{len(faltantes)} archivo(s) del manifest no están en el servidor: {faltantes}")
+            if fallidos:
+                # No se marca como verificado: el cliente NO quedó al día.
+                logger.error(f"Actualización incompleta, {len(fallidos)} archivo(s): {fallidos}")
+                update_ui_status(get_txt("client_update_incomplete", "Error: {n} archivo(s) sin actualizar")
+                                 .format(n=len(fallidos)), 0)
+                return
+
             update_ui_status(get_txt("client_updated", "¡Cliente actualizado! Ya podés jugar."), 1.0)
             set_verified_manifest_hash(manifest_hash)
             verified = True
@@ -191,26 +180,39 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None):
     state.lang.trace_add("write", update_language_texts)
 
     # -------- Chequeo periódico del manifest ----------------
-    # Solo baja manifest.json (no verifica archivos): si cambió desde la última
-    # verificación en esta PC, avisa que hay una actualización del cliente.
-    def fetch_manifest_hash():
+    # Si el manifest no es el último verificado en esta PC, se comparan los
+    # archivos: solo se avisa cuando alguno es realmente distinto.
+    def check_client():
         r = requests.get(MANIFEST_URL, headers={"x-api-key": API_KEY}, timeout=15)
         r.raise_for_status()
-        return hashlib.sha256(r.content).hexdigest()
+        remote_hash = hashlib.sha256(r.content).hexdigest()
+        if remote_hash == get_verified_manifest_hash():
+            return remote_hash, True
+        if remote_hash == status["outdated"]:
+            return remote_hash, False  # ya comparado: no se relee todo cada vez
+        return remote_hash, client_matches(r.json())
 
-    def on_manifest_hash(remote_hash):
-        if not remote_hash or status["busy"]:
+    def on_client_checked(result):
+        if not result or status["busy"]:
             return
-        pending = remote_hash != get_verified_manifest_hash()
+        remote_hash, up_to_date = result
+        # El botón pudo terminar de actualizar mientras se comparaba
+        if not up_to_date and remote_hash == get_verified_manifest_hash():
+            up_to_date = True
+        if up_to_date:
+            set_verified_manifest_hash(remote_hash)
+        else:
+            status["outdated"] = remote_hash
+        pending = not up_to_date
         if pending != status["pending"]:
             status["pending"] = pending
             show_idle_status()
         if pending and status["notified"] != remote_hash:
             status["notified"] = remote_hash
-            logger.info("Hay una actualización del cliente (manifest distinto al verificado)")
+            logger.info("Hay una actualización del cliente (archivos distintos a los publicados)")
             if on_client_update:
                 on_client_update()
 
-    run_periodically(frame1, UPDATE_CHECK_MS, fetch_manifest_hash, on_manifest_hash,
+    run_periodically(frame1, UPDATE_CHECK_MS, check_client, on_client_checked,
                      first_delay_ms=3000, name="client-update-check")
 
