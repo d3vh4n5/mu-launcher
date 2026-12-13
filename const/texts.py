@@ -2,6 +2,8 @@ TEXTS = {
     "Spn": {
         "status_online": "Online",
         "status_offline": "Offline",
+        "server_online": "Servidor online",
+        "server_offline": "Servidor offline",
         "status_players": "{n} jugadores",
         "status_unavailable": "Estado no disponible",
         "status_loading": "Consultando el servidor...",
@@ -64,6 +66,8 @@ TEXTS = {
     "Eng": {
         "status_online": "Online",
         "status_offline": "Offline",
+        "server_online": "Server online",
+        "server_offline": "Server offline",
         "status_players": "{n} players",
         "status_unavailable": "Status unavailable",
         "status_loading": "Checking the server...",
@@ -126,6 +130,8 @@ TEXTS = {
     "Por": {
         "status_online": "Online",
         "status_offline": "Offline",
+        "server_online": "Servidor online",
+        "server_offline": "Servidor offline",
         "status_players": "{n} jogadores",
         "status_unavailable": "Status indisponível",
         "status_loading": "Consultando o servidor...",

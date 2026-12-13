@@ -8,17 +8,33 @@ solo a la izquierda: a la derecha va pegado el botón del engranaje.
 """
 import tkinter
 
-RADIUS = 8
+from const.config import corner_radius
+
+RADIUS = corner_radius
 TEXT_COLOR = "white"
 TEXT_DISABLED = "#b9a6dd"
 FONT = ("Arial", 11, "bold")
 
 
-def _left_rounded(x1, y1, x2, y2, r):
-    """Puntos de un rectángulo con las esquinas izquierdas redondeadas (polígono suavizado)."""
-    r = max(0, min(r, (x2 - x1), (y2 - y1) / 2))
-    return [x1 + r, y1, x2, y1, x2, y1, x2, y2, x2, y2, x1 + r, y2,
-            x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+def draw_rounded(canvas, x1, x2, h, color, side="left", radius=RADIUS):
+    """Rectángulo de x1 a x2 (alto h) con las esquinas de un lado redondeadas, con
+    arcos de verdad: un polígono suavizado queda menos redondo que CTkFrame."""
+    r = max(0, min(radius, x2 - x1, h // 2))
+    d = 2 * r
+    if side == "left":
+        canvas.create_rectangle(x1 + r, 0, x2, h, fill=color, outline="")
+        canvas.create_rectangle(x1, r, x1 + r + 1, h - r, fill=color, outline="")
+        arcs = ((x1, 0, x1 + d, d, 90), (x1, h - d - 1, x1 + d, h - 1, 180))
+    else:
+        canvas.create_rectangle(x1, 0, x2 - r, h, fill=color, outline="")
+        canvas.create_rectangle(x2 - r - 1, r, x2, h - r, fill=color, outline="")
+        arcs = ((x2 - d - 1, 0, x2 - 1, d, 0), (x2 - d - 1, h - d - 1, x2 - 1, h - 1, 270))
+    if r:
+        for ax1, ay1, ax2, ay2, start in arcs:
+            canvas.create_arc(ax1, ay1, ax2, ay2, start=start, extent=90, style="pieslice",
+                              fill=color, outline="")
+
+
 
 
 class PlayButton(tkinter.Canvas):
@@ -85,14 +101,12 @@ class PlayButton(tkinter.Canvas):
         w, h = self._bw, self._bh
         if self._progress is None:
             color = self._colors["hover"] if self._hover and self._state == "normal" else self._colors["fg"]
-            self.create_polygon(_left_rounded(0, 0, w, h, RADIUS), smooth=True, fill=color, outline="")
+            draw_rounded(self, 0, w, h, color)
         else:
-            self.create_polygon(_left_rounded(0, 0, w, h, RADIUS), smooth=True,
-                                fill=self._colors["track"], outline="")
+            draw_rounded(self, 0, w, h, self._colors["track"])
             filled = int(w * self._progress)
             if filled >= 2:
-                self.create_polygon(_left_rounded(0, 0, filled, h, RADIUS), smooth=True,
-                                    fill=self._colors["fill"], outline="")
+                draw_rounded(self, 0, filled, h, self._colors["fill"])
         fg = TEXT_COLOR if self._state == "normal" or self._progress is not None else TEXT_DISABLED
         self.create_text(w / 2, h / 2, text=self._text, fill=fg, font=FONT)
 

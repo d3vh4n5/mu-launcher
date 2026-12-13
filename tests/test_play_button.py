@@ -41,5 +41,21 @@ class PlayButtonTest(unittest.TestCase):
         self.assertIsNone(self.btn.progress)
 
 
+class IconButtonTest(unittest.TestCase):
+    def test_invoke_llama_al_comando(self):
+        from components.icon_button import IconButton, SETTINGS_GLYPH
+        root = tkinter.Tk()
+        root.withdraw()
+        try:
+            calls = []
+            btn = IconButton(root, glyph=SETTINGS_GLYPH, command=lambda: calls.append(1),
+                             width=40, height=40, fg_color="#5b2a9e", hover_color="#7a45c4",
+                             bg="black")
+            btn.invoke()
+            self.assertEqual(calls, [1])
+        finally:
+            root.destroy()
+
+
 if __name__ == "__main__":
     unittest.main()

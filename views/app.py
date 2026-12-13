@@ -12,8 +12,10 @@ from components.frame_audio import load_frame_audio
 from components.frame_news import load_frame_news
 from components.frame_status import load_frame_status
 from components.play_button import PlayButton
+from components.icon_button import IconButton, SETTINGS_GLYPH
 from const.config import PROJECT_NAME
 from assets.imagenes_launcher_data import HERO
+from assets.title_data import TITLE
 from utils.window_icon import set_window_icon
 from services.client_files import game_running
 from functions.functions import abrir_enlace, launch_game
@@ -21,7 +23,7 @@ from utils.image_converter import get_image_from_base64
 import pywinstyles
 from utils.state import AppState
 from utils.styles import style
-from const.colors import bg_color, primary_color, primary_color_light
+from const.colors import bg_color, primary_color, primary_color_light, primary_color_dark
 from const.config import app_width,app_heigh, VERSION, components_width, REGISTER_URL
 from const.texts import TEXTS
 from views.options_window import Options
@@ -73,14 +75,12 @@ class App():
         logo_label.pack(pady=0) # Ejemplo de posicionamiento
 
         
-        # Titulo
-        Label(
-            root,
-            text=PROJECT_NAME,
-            font=("Arial", 14, "bold"),
-            bg=bg_color,
-            fg="white",
-        ).pack(pady=(8, 10))
+        # Titulo: logo + "Mu Campana" en Cinzel con degradado, como la marca de la web
+        # (imagen generada por tools/render_title.py)
+        title_image = get_image_from_base64(TITLE)
+        title_label = Label(root, image=title_image, bd=0, bg=bg_color)
+        title_label.image = title_image  # que no lo borre el recolector
+        title_label.pack(pady=(6, 8))
 
         # xxxxxxxxxxxxxxxxx
         # Botón jugar
@@ -172,23 +172,20 @@ class App():
         btn_play.place(x=0, y=0)
 
         # --- BOTÓN CONFIG (Lado Derecho) ---
-        # El frame mide 40, el botón 50. Al moverlo x=-10, ocultamos el redondeo izquierdo.
-        frame_btn_cfg = ctk.CTkFrame(btn_container, width=40, height=40, fg_color="transparent")
-        frame_btn_cfg.grid(row=0, column=1)
-        frame_btn_cfg.pack_propagate(False)
-
-        btn_cfg = ctk.CTkButton(
-            frame_btn_cfg, 
-            text="     ⚙️",
-            width=55, # Un poco más ancho para que sobre por la izquierda
+        # Pegado a Jugar: esquinas redondas solo a la derecha y una línea fina que
+        # los separa, como un botón partido
+        btn_cfg = IconButton(
+            btn_container,
+            glyph=SETTINGS_GLYPH,
+            command=lambda: Options(state, root, on_repair=lambda: update_panel["panel"].repair()),
+            width=40,
             height=40,
             fg_color=primary_color,
-            anchor=tkinter.CENTER,
-            cursor="hand2",
-            command=lambda: Options(state, root, on_repair=lambda: update_panel["panel"].repair())
+            hover_color=primary_color_light,
+            bg="black",
+            divider_color=primary_color_dark,
         )
-        # El truco: lo desplazamos a la izquierda para "esconder" su redondeo en el borde del frame
-        btn_cfg.place(x=-15, y=0) 
+        btn_cfg.grid(row=0, column=1)
 
         # -------- FRAMES -----------------------------
         # Resolución, audio e idioma están en Options: acá van las noticias
@@ -196,8 +193,8 @@ class App():
         frame_status = Frame(root, bg=bg_color)
         frame_update = Frame(root, bg=bg_color)
 
-        frame_news.pack(fill="x", pady=(0, 8))
-        frame_status.pack(fill="x", pady=(0, 10))
+        frame_news.pack(fill="x", pady=(0, 22))
+        frame_status.pack(fill="x", pady=(0, 18))
 
         load_frame_news(frame_news, state)
         # Estado del servidor y próximos eventos (donde estaba el selector de servidor)

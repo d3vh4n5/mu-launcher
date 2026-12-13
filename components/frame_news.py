@@ -18,7 +18,7 @@ from utils.periodic import run_periodically
 from utils.state import AppState
 
 MAX_ITEMS = 4
-BOX_HEIGHT = 132
+BOX_HEIGHT = 178
 BOX_BG = "#0d0716"
 ROW_HOVER_BG = "#1c1230"
 TITLE_FG = "#e8e8e8"
@@ -62,16 +62,16 @@ def load_frame_news(parent, state: AppState):
     box.pack(fill="x")
 
     header = Frame(box, bg=BOX_BG)
-    header.pack(fill="x", padx=ROW_PADX, pady=(10, 4))
+    header.pack(fill="x", padx=ROW_PADX, pady=(14, 8))
     lbl_title = Label(header, text=txt("news_title", "Noticias"), bg=BOX_BG, fg="white",
-                      font=("Arial", 9, "bold"))
+                      font=("Arial", 10, "bold"))
     lbl_title.pack(side="left")
     lbl_all = Label(header, text=txt("news_all", "Ver todas"), bg=BOX_BG, fg="dodger blue",
                     font=("Arial", 8, "underline"), cursor="hand2")
     # Se muestra cuando la API informa la URL de la sección de noticias
 
     body = Frame(box, bg=BOX_BG)
-    body.pack(fill="x", pady=(0, 6))
+    body.pack(fill="x", pady=(0, 10))
 
     title_font = tkfont.Font(family="Arial", size=9)
     tag_font = tkfont.Font(family="Arial", size=7, weight="bold")
@@ -92,7 +92,7 @@ def load_frame_news(parent, state: AppState):
     def add_row(item):
         url = item.get("url")
         row = Frame(body, bg=BOX_BG, cursor="hand2" if url else "")
-        row.pack(fill="x", padx=ROW_PADX, pady=2)
+        row.pack(fill="x", padx=ROW_PADX, pady=3)
 
         category = item.get("category", "")
         tag = Label(row, text=txt(f"cat_{category}", category.upper()[:6]), bg=BOX_BG,
@@ -107,7 +107,7 @@ def load_frame_news(parent, state: AppState):
                      fg=DIM_FG, font=date_font, anchor="e")
         date.place(relx=1.0, rely=0.5, anchor="e", width=DATE_WIDTH)
 
-        row.configure(height=title_font.metrics("linespace") + 4)
+        row.configure(height=title_font.metrics("linespace") + 10)
         widgets = (row, tag, title, date)
 
         def set_bg(color):

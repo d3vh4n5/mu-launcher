@@ -30,8 +30,10 @@ STATUS_REFRESH_MS = 60 * 1000        # estado del servidor y próximos eventos
 # CONFIGURACIÓN
 # =========================
 app_width=300
-app_heigh=680  # 674 px de contenido con el bloque de estado y eventos
+app_heigh=648  # con la tarjeta de estado (sin eventos)
 components_width=250
+# Redondeo común de la tarjeta de estado, Jugar y el engranaje
+corner_radius=10
 
 RESOLUTION_MAP = {
     "640 x 480": 0,
