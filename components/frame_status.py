@@ -4,8 +4,14 @@ servidor:
 
     ● Online · 37 jugadores           21:34
     Blood Castle               en 12 min
-    Invasión · Red Dragon      en 41 min
-    Chaos Castle            en 1 h 12 min
+    Devil Square            en 1 h 5 min
+    Chaos Castle               ¡En curso!
+    INVASIONES ───────────────────────────
+    Skeleton King              en 41 min
+    Red Dragon              en 2 h 10 min
+
+Igual que la web: Blood Castle, Devil Square y Chaos Castle en orden fijo, y las
+invasiones un renglón por tipo (en curso primero, después la más cercana).
 
 Los horarios salen de Data/Event/*.dat del GameServer vía la API. Es solo
 informativo: si la API no responde, dice "Estado no disponible" y no muestra
@@ -18,19 +24,20 @@ from tkinter import Frame, Label
 from const.config import app_width, components_width, STATUS_REFRESH_MS
 from const.texts import TEXTS
 from services.api_service import ServerService
-from utils.event_schedule import corrected_now, format_wait, is_stale, parse_status, upcoming
+from utils.event_schedule import corrected_now, format_wait, grouped, is_stale, parse_status
 from utils.periodic import run_periodically
 from utils.state import AppState
 
-MAX_EVENTS = 3
-# Alto fijo: con o sin eventos el resto de la ventana no se mueve
-BOX_HEIGHT = 92
+# Alto fijo: con o sin eventos el resto de la ventana no se mueve.
+# Cabecera + 3 eventos + separador + 4 invasiones.
+BOX_HEIGHT = 186
 BOX_BG = "#0d0716"
 TEXT_FG = "#e8e8e8"
 DIM_FG = "#8c8c8c"
 ONLINE_FG = "#2ecc71"
 OFFLINE_FG = "#ff4d4d"
 LIVE_FG = "#ffa500"
+LINE_FG = "#2a2238"
 WAIT_WIDTH = 96  # px reservados a la derecha para "en 1 h 12 min" / "¡En curso!"
 REDRAW_MS = 30 * 1000
 # Sin respuestas buenas por más de 2 consultas seguidas, se deja de mostrar lo
@@ -100,11 +107,6 @@ def load_frame_status(parent, state: AppState):
         lbl_state.pack(side="left", padx=(4, 0))
         lbl_clock.config(text=now.astimezone().strftime("%H:%M"))
 
-    def event_name(event):
-        if event.get("label"):
-            return f"{txt('invasion', 'Invasión')} · {event['label']}"
-        return event["name"]
-
     def render_events(now):
         for child in body.winfo_children():
             child.destroy()
@@ -112,18 +114,36 @@ def load_frame_status(parent, state: AppState):
         if data is None:
             return
         lang = state.lang.get()
-        for event, start, live in upcoming(data["events"], now, MAX_EVENTS):
-            row = Frame(body, bg=BOX_BG, height=name_font.metrics("linespace") + 3)
+        row_height = name_font.metrics("linespace") + 3
+
+        def add_row(name, start, live):
+            row = Frame(body, bg=BOX_BG, height=row_height)
             row.pack(fill="x", padx=ROW_PADX)
-            Label(row, text=_fit(event_name(event), name_font, name_px), bg=BOX_BG, fg=TEXT_FG,
+            Label(row, text=_fit(name, name_font, name_px), bg=BOX_BG, fg=TEXT_FG,
                   font=name_font, anchor="w").place(x=0, rely=0.5, anchor="w", width=name_px)
             if live:
                 wait_text, wait_fg = txt("event_live", "¡En curso!"), LIVE_FG
+            elif start is None:
+                wait_text, wait_fg = txt("event_unavailable", "no disponible"), DIM_FG
             else:
                 minutes = -(-(start - now).total_seconds() // 60)  # redondeo hacia arriba
                 wait_text, wait_fg = format_wait(int(minutes), lang), DIM_FG
             Label(row, text=wait_text, bg=BOX_BG, fg=wait_fg, font=name_font,
                   anchor="e").place(relx=1.0, rely=0.5, anchor="e", width=WAIT_WIDTH)
+
+        fixed, invasions = grouped(data["events"], now)
+        for event, start, live in fixed:
+            add_row(event["name"], start, live)
+        if invasions:
+            sep = Frame(body, bg=BOX_BG, height=row_height + 2)
+            sep.pack(fill="x", padx=ROW_PADX)
+            title = Label(sep, text=txt("invasions", "Invasiones").upper(), bg=BOX_BG, fg=DIM_FG,
+                          font=("Arial", 7, "bold"))
+            title.place(x=0, rely=0.6, anchor="w")
+            Frame(sep, bg=LINE_FG, height=1).place(x=title.winfo_reqwidth() + 6, rely=0.6,
+                                                    relwidth=1.0, width=-(title.winfo_reqwidth() + 6))
+        for event, start, live in invasions:
+            add_row(event.get("label") or event["name"], start, live)
 
     def render():
         if is_stale(last["received_at"], datetime.now(timezone.utc), MAX_AGE_SECONDS):

@@ -80,16 +80,6 @@ def _by_time(row):
     return (not live, start is None, start or _NO_START)
 
 
-def upcoming(events, now, limit=3):
-    """
-    Los próximos inicios entre todos los eventos: [(evento, inicio, en_curso)].
-    Primero los en curso, después por inicio. Un evento aparece una sola vez.
-    """
-    rows = [(event, *_state(event, now)) for event in events]
-    rows = sorted((row for row in rows if row[1] is not None), key=_by_time)
-    return rows[:limit]
-
-
 # Como en la web: estos en orden fijo, y las invasiones un renglón por tipo
 FIXED_EVENTS = ("bc", "ds", "cc")
 INVASION_ID = "inv"

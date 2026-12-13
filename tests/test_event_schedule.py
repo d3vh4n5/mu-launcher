@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from utils.event_schedule import corrected_now, format_wait, grouped, is_stale, parse_status, upcoming
+from utils.event_schedule import corrected_now, format_wait, grouped, is_stale, parse_status
 
 
 def utc(text):
@@ -16,32 +16,22 @@ def ev(id_, duration, starts, label=None):
     return {"id": id_, "name": id_, "label": label, "durationMinutes": duration, "starts": starts}
 
 
-class UpcomingTest(unittest.TestCase):
-    def test_en_curso_primero_y_limite(self):
-        now = utc("2026-12-13T01:05:00")
-        evs = [ev("bc", 15, ["2026-12-13T01:00:00.000Z", "2026-12-13T03:00:00.000Z"]),
-               ev("inv", 10, ["2026-12-13T01:15:00.000Z"], label="Red Dragon"),
-               ev("cc", 10, ["2026-12-13T02:00:00.000Z"]),
-               ev("ds", 20, ["2026-12-13T03:30:00.000Z"])]
-        got = [(e["id"], s.isoformat(), live) for e, s, live in upcoming(evs, now)]
-        self.assertEqual(got, [("bc", "2026-12-13T01:00:00+00:00", True),
-                               ("inv", "2026-12-13T01:15:00+00:00", False),
-                               ("cc", "2026-12-13T02:00:00+00:00", False)])
-
-    def test_un_inicio_terminado_no_aparece(self):
+class StateTest(unittest.TestCase):
+    def test_un_inicio_terminado_no_cuenta(self):
         now = utc("2026-12-13T01:15:00")
-        got = upcoming([ev("bc", 15, ["2026-12-13T01:00:00.000Z", "2026-12-13T03:00:00.000Z"])], now)
-        self.assertEqual([(s.isoformat(), live) for _, s, live in got],
+        fixed, _ = grouped([ev("bc", 15, ["2026-12-13T01:00:00.000Z", "2026-12-13T03:00:00.000Z"])], now)
+        self.assertEqual([(s.isoformat(), live) for _, s, live in fixed],
                          [("2026-12-13T03:00:00+00:00", False)])
 
     def test_empieza_justo_ahora_cuenta_como_en_curso(self):
         now = utc("2026-12-13T01:00:00")
-        got = upcoming([ev("bc", 15, ["2026-12-13T01:00:00.000Z"])], now)
-        self.assertTrue(got[0][2])
+        fixed, _ = grouped([ev("bc", 15, ["2026-12-13T01:00:00.000Z"])], now)
+        self.assertTrue(fixed[0][2])
 
     def test_inicios_invalidos_se_ignoran(self):
         now = utc("2026-12-13T01:00:00")
-        self.assertEqual(upcoming([ev("bc", 15, ["basura"])], now), [])
+        fixed, _ = grouped([ev("bc", 15, ["basura"])], now)
+        self.assertEqual(fixed[0][1:], (None, False))
 
 
 class GroupedTest(unittest.TestCase):
