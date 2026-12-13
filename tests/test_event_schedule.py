@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from utils.event_schedule import corrected_now, format_wait, is_stale, parse_status, upcoming
+from utils.event_schedule import corrected_now, format_wait, grouped, is_stale, parse_status, upcoming
 
 
 def utc(text):
@@ -42,6 +42,33 @@ class UpcomingTest(unittest.TestCase):
     def test_inicios_invalidos_se_ignoran(self):
         now = utc("2026-12-13T01:00:00")
         self.assertEqual(upcoming([ev("bc", 15, ["basura"])], now), [])
+
+
+class GroupedTest(unittest.TestCase):
+    NOW = utc("2026-12-13T01:05:00")
+
+    def test_fijos_en_orden_y_desconocidos_afuera(self):
+        evs = [ev("cc", 10, ["2026-12-13T02:00:00.000Z"]),
+               ev("inv", 10, ["2026-12-13T01:15:00.000Z"], label="Red Dragon"),
+               ev("bc", 15, ["2026-12-13T03:00:00.000Z"]),
+               ev("xx", 10, ["2026-12-13T01:10:00.000Z"])]
+        fixed, invasions = grouped(evs, self.NOW)
+        self.assertEqual([e["id"] for e, _, _ in fixed], ["bc", "cc"])
+        self.assertEqual([e["label"] for e, _, _ in invasions], ["Red Dragon"])
+
+    def test_invasiones_en_curso_primero_y_sin_inicio_al_final(self):
+        evs = [ev("inv", 10, ["2026-12-13T01:30:00.000Z"], label="A"),
+               ev("inv", 10, ["2026-12-13T01:00:00.000Z"], label="B"),
+               ev("inv", 10, [], label="C")]
+        _, invasions = grouped(evs, self.NOW)
+        self.assertEqual([e["label"] for e, _, _ in invasions], ["B", "A", "C"])
+        self.assertEqual([live for _, _, live in invasions], [True, False, False])
+        self.assertIsNone(invasions[2][1])
+
+    def test_fijo_sin_inicio_aparece_con_none(self):
+        fixed, _ = grouped([ev("bc", 15, [])], self.NOW)
+        self.assertEqual(len(fixed), 1)
+        self.assertEqual(fixed[0][1:], (None, False))
 
 
 class CorrectedNowTest(unittest.TestCase):

@@ -61,24 +61,52 @@ def is_stale(received_at, local_now, max_age_seconds):
     return (local_now - received_at).total_seconds() > max_age_seconds
 
 
+def _state(event, now):
+    """(inicio, en_curso): el inicio en curso si hay uno; si no, el próximo; si no, None."""
+    duration = timedelta(minutes=event["durationMinutes"])
+    starts = sorted(s for s in map(parse_iso, event["starts"]) if s is not None)
+    live = next((s for s in starts if s <= now < s + duration), None)
+    if live is not None:
+        return live, True
+    return next((s for s in starts if s > now), None), False
+
+
+_NO_START = datetime.min.replace(tzinfo=timezone.utc)
+
+
+def _by_time(row):
+    """En curso primero, después por inicio, los sin inicio al final."""
+    _, start, live = row
+    return (not live, start is None, start or _NO_START)
+
+
 def upcoming(events, now, limit=3):
     """
     Los próximos inicios entre todos los eventos: [(evento, inicio, en_curso)].
     Primero los en curso, después por inicio. Un evento aparece una sola vez.
     """
-    rows = []
-    for event in events:
-        duration = timedelta(minutes=event["durationMinutes"])
-        starts = sorted(s for s in map(parse_iso, event["starts"]) if s is not None)
-        live = next((s for s in starts if s <= now < s + duration), None)
-        if live is not None:
-            rows.append((event, live, True))
-            continue
-        nxt = next((s for s in starts if s > now), None)
-        if nxt is not None:
-            rows.append((event, nxt, False))
-    rows.sort(key=lambda row: (not row[2], row[1]))
+    rows = [(event, *_state(event, now)) for event in events]
+    rows = sorted((row for row in rows if row[1] is not None), key=_by_time)
     return rows[:limit]
+
+
+# Como en la web: estos en orden fijo, y las invasiones un renglón por tipo
+FIXED_EVENTS = ("bc", "ds", "cc")
+INVASION_ID = "inv"
+
+
+def grouped(events, now):
+    """
+    (fijos, invasiones), cada uno [(evento, inicio | None, en_curso)].
+    Fijos: los de FIXED_EVENTS presentes, en ese orden. Invasiones: en curso
+    primero, después por inicio, las sin inicio al final. Otros ids se ignoran.
+    """
+    fixed = []
+    for event_id in FIXED_EVENTS:
+        fixed += [(e, *_state(e, now)) for e in events if e["id"] == event_id]
+    invasions = sorted(((e, *_state(e, now)) for e in events if e["id"] == INVASION_ID),
+                       key=_by_time)
+    return fixed, invasions
 
 
 def format_wait(minutes, lang):
