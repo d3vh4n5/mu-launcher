@@ -33,9 +33,9 @@ OFFLINE_FG = "#ff4d4d"
 LIVE_FG = "#ffa500"
 WAIT_WIDTH = 96  # px reservados a la derecha para "en 1 h 12 min" / "¡En curso!"
 REDRAW_MS = 30 * 1000
-# Sin respuestas buenas por más de 3 consultas seguidas, se deja de mostrar lo
+# Sin respuestas buenas por más de 2 consultas seguidas, se deja de mostrar lo
 # último ("Online" de hace horas engaña justo cuando el VPS se cayó)
-MAX_AGE_SECONDS = 3 * STATUS_REFRESH_MS / 1000
+MAX_AGE_SECONDS = 2 * STATUS_REFRESH_MS / 1000
 ROW_PADX = (app_width - components_width) // 2
 
 
