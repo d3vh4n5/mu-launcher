@@ -15,7 +15,7 @@ from const.config import app_width, components_width
 
 from const.texts import TEXTS
 
-OPTIONS_HEIGHT = 760
+OPTIONS_HEIGHT = 705
 
 
 class Options(ctk.CTkToplevel):

@@ -18,13 +18,16 @@ def load_frame_account(frame, state: AppState):
 
     lbl_user = Label(frame, text=get_txt("user_label", "Usuario"), bg="black", fg="white")
     lbl_user.pack()
+    # Sin textvariable: con una variable ligada CTkEntry no muestra el placeholder
     entry_user = ctk.CTkEntry(
         frame,
-        textvariable=state.user_id,
         width=components_width,
         border_color=primary_color,
         placeholder_text=get_txt("user_placeholder", "Se completa al iniciar el juego"),
     )
+    if state.user_id.get():
+        entry_user.insert(0, state.user_id.get())
+    entry_user.bind("<KeyRelease>", lambda e: state.user_id.set(entry_user.get()))
     entry_user.pack(pady=(4, 10))
 
     lbl_colors = Label(frame, text=get_txt("colors", "Colores"), bg="black", fg="white")
@@ -42,6 +45,7 @@ def load_frame_account(frame, state: AppState):
         frame,
         values=[bits_text(b) for b in BITS],
         width=components_width,
+        dynamic_resizing=False,
         selected_color=primary_color,
         selected_hover_color=primary_color_light,
         command=on_bits,
