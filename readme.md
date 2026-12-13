@@ -61,6 +61,6 @@ Herramienta con interfaz gráfica Tkinter / CustomTkinter compuesta por 3 pesta�
    * Datos: carpeta del cliente (tiene que tener `main.exe`), URL del servidor (por defecto `MU_SERVER_URL`) y la `SECRET_API_KEY` de la API (no se guarda).
    * **Comparar** escanea la carpeta (con las exclusiones de la pestaña Generador), la compara por SHA256 con lo que hay en el servidor y lista `+` nuevos, `~` modificados y `-` a borrar.
    * Modos: **Solo agregar/reemplazar** (nunca borra) o **Espejo** (además borra del servidor lo que ya no está local; pide confirmación). `launcher.exe` y lo excluido nunca se borran.
-   * **Incluir launcher.exe** lo sube si cambió (no va en el manifest; la API toma su versión del exe).
+   * **Incluir launcher.exe** (tildado por defecto) lo sube si cambió (no va en el manifest; la API toma su versión del exe).
    * **Publicar** sube solo lo que cambió a una carpeta temporal del servidor y recién al final aplica todo y escribe `manifest.json`. Si se corta a mitad, los jugadores no ven ningún cambio: volvé a comparar y publicar.
    * Las exclusiones y el escaneo están en `client-tools/client_scan.py` (compartido con `client-files-manifest/manifest.py`). Tests: `python -m unittest discover -s client-tools -p "test_*.py"`.

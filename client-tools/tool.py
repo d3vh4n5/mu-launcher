@@ -534,7 +534,7 @@ class ClientToolsApp(ctk.CTk):
                                fg_color=primary_color, hover_color=primary_color_light,
                                border_color=primary_color).pack(side="left", padx=(0, 12))
 
-        self.include_launcher = ctk.BooleanVar(value=False)
+        self.include_launcher = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(tab, text="Incluir launcher.exe", variable=self.include_launcher,
                         fg_color=primary_color, hover_color=primary_color_light,
                         border_color=primary_color).pack(anchor="w", padx=10, pady=6)
