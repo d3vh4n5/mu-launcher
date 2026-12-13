@@ -12,7 +12,7 @@ else:
 load_dotenv(dotenv_path=env_file)
 
 PROJECT_NAME="Mu Campana"
-VERSION="1.4.0"
+VERSION="1.4.1"
 REGISTER_URL= "https://mucampana.com/register"
 MU_SERVER_URL= "https://api.mucampana.com"
 API_URL= "https://api.mucampana.com"
