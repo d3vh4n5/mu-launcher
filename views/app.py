@@ -207,7 +207,7 @@ class App():
         # frame_server.pack(fill="x", pady=(0, 6))
         # load_frame_server(frame_server, state, btn_play)
 
-        # Verificar: primero el launcher. Corre en el hilo de la verificación.
+        # Jugar / Reparar: primero el launcher. Corre en el hilo de la verificación.
         def update_launcher_before_verify(progress_cb):
             if launcher_update["applying"] or game_running():
                 return False

@@ -78,13 +78,15 @@ class HashCache:
     def _key(full_path):
         return os.path.normcase(os.path.abspath(full_path))
 
-    def sha256(self, full_path):
-        """sha256 del archivo; usa el guardado si tamaño y fecha no cambiaron."""
+    def sha256(self, full_path, force=False):
+        """sha256 del archivo; usa el guardado si tamaño y fecha no cambiaron.
+        force: leer el archivo igual (reparar: detecta archivos rotos que
+        conservaron tamaño y fecha) y corregir lo guardado."""
         st = os.stat(full_path)
         key = self._key(full_path)
         with self._lock:
             entry = self._entries.get(key)
-        if entry and entry[0] == st.st_size and entry[1] == st.st_mtime_ns:
+        if not force and entry and entry[0] == st.st_size and entry[1] == st.st_mtime_ns:
             return entry[2]
         sha = sha256_file(full_path)
         self.remember(full_path, sha, st)
@@ -117,15 +119,16 @@ class HashCache:
             pass  # sin caché solo se pierde velocidad
 
 
-def needs_download(item, base_dir=".", cache=None):
-    """True si el archivo falta o es distinto del publicado."""
+def needs_download(item, base_dir=".", cache=None, force=False):
+    """True si el archivo falta o es distinto del publicado.
+    force: calcular el sha256 sin confiar en la caché (Reparar cliente)."""
     path = _local_path(item, base_dir)
     if not os.path.isfile(path):
         return True
     size = item.get("size")
     if size is not None and os.path.getsize(path) != size:
         return True  # más rápido que calcular el hash
-    sha = cache.sha256(path) if cache else sha256_file(path)
+    sha = cache.sha256(path, force=force) if cache else sha256_file(path)
     return sha != item["sha256"].lower()
 
 

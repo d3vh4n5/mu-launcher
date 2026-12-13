@@ -142,6 +142,22 @@ class HashCacheTest(unittest.TestCase):
         finally:
             cf.sha256_file = original
 
+    def test_reparar_ignora_la_cache(self):
+        # Archivo corrupto con el mismo tamaño y fecha: solo force lo detecta
+        from services import client_files as cf
+        cache = cf.HashCache()
+        st = os.stat(self.file)
+        good = hashlib.sha256(b"hola").hexdigest()
+        with open(self.file, "wb") as f:
+            f.write(b"hoXa")
+        os.utime(self.file, ns=(st.st_atime_ns, st.st_mtime_ns))
+        cache.remember(self.file, good, st)
+        item = {"path": "a.bmd", "size": 4, "sha256": good}
+        self.assertFalse(cf.needs_download(item, self.dir, cache))
+        self.assertTrue(cf.needs_download(item, self.dir, cache, force=True))
+        # Y la caché queda corregida para la próxima verificación normal
+        self.assertTrue(cf.needs_download(item, self.dir, cache))
+
     def test_cache_rota_empieza_vacia(self):
         from services.client_files import HashCache
         cache_path = os.path.join(self.dir, "cache.json")

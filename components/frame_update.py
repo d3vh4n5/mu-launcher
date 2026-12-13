@@ -118,13 +118,15 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
                 progress_bar.set(progress)
         frame1.after(0, _update)
 
-    def iniciar_update(on_done=None, launcher_first=True):
+    def iniciar_update(on_done=None, launcher_first=True, repair=False):
+        """repair: leer todos los archivos sin confiar en la caché de hashes
+        (Reparar cliente). Si ya hay una verificación en curso, se espera a esa."""
         if on_done:
             status["waiting"].append(on_done)
         if status["busy"]:
             return
         status["busy"] = True
-        thread = threading.Thread(target=proceso_verificacion, args=(launcher_first,),
+        thread = threading.Thread(target=proceso_verificacion, args=(launcher_first, repair),
                                   daemon=True, name="client-verify")
         thread.start()
 
@@ -168,10 +170,11 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             done["bytes"] = start_bytes + (item.get("size") or 0)
         return fallidos
 
-    def proceso_verificacion(launcher_first):
+    def proceso_verificacion(launcher_first, repair=False):
         frame1.after(0, lambda: btn_play.configure(state="disabled"))
-        txt_verifying = get_txt("verifying", "Verificando...")
-        frame1.after(0, lambda: btn_update.configure(state="disabled", text=txt_verifying))
+        txt_busy = (get_txt("repairing", "Reparando...") if repair
+                    else get_txt("verifying", "Verificando..."))
+        frame1.after(0, lambda: btn_update.configure(state="disabled", text=txt_busy))
         result = RESULT_ERROR
         session = download_session(API_KEY)
         try:
@@ -194,8 +197,11 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             archivos = remote_manifest.get("files", [])
             total = len(archivos)
 
-            # 1. Comparar (con la caché casi no se leen archivos)
-            txt_verifying_label = get_txt("verifying_label", "Verificando")
+            # 1. Comparar (con la caché casi no se leen archivos; al reparar se leen todos)
+            if repair:
+                logger.info("Reparar cliente: se recalcula el sha256 de todos los archivos.")
+            txt_verifying_label = (get_txt("repairing_label", "Revisando") if repair
+                                   else get_txt("verifying_label", "Verificando"))
             to_download = []
             fallidos = []
             last = 0.0
@@ -206,7 +212,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
                     update_ui_status(f"{txt_verifying_label} ({i + 1}/{total}): "
                                      f"{os.path.normpath(item['path'])}", i / total)
                 try:
-                    if needs_download(item, cache=cache):
+                    if needs_download(item, cache=cache, force=repair):
                         to_download.append(item)
                 except UnsafePathError:
                     logger.error(f"Ruta inválida en el manifest: {item.get('path')!r}")
@@ -267,8 +273,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             # Si el launcher se está por reiniciar, los botones quedan bloqueados
             btn_play.configure(state="normal",
                                text=f"{get_txt('play', 'JUGAR')}     ")
-            btn_update.configure(state="normal",
-                                 text=get_txt("verify_update_btn", "↓   Verificar y actualizar cliente"))
+            btn_update.configure(state="normal", text=get_txt("repair_btn", "Reparar cliente"))
         callbacks, status["waiting"] = status["waiting"], []
         for cb in callbacks:
             try:
@@ -276,26 +281,29 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             except Exception as e:
                 logger.error(f"Error al terminar la verificación: {e}", exc_info=True)
 
+    # Reparar cliente: secundario (Jugar ya actualiza). Lee todos los archivos sin
+    # la caché, para cuando algo se rompió sin cambiar tamaño ni fecha.
     btn_update = CTkButton(
         frame1,
-        text=get_txt("verify_update_btn", "↓   Verificar y actualizar cliente"),
-        width=components_width,
-        height=36,
+        text=get_txt("repair_btn", "Reparar cliente"),
+        width=160,
+        height=28,
         corner_radius=8,
-        font=("Segoe UI", 13, "bold"),
-        fg_color=primary_color,
-        hover_color=primary_color_light,
+        font=("Segoe UI", 12),
+        fg_color="transparent",
+        hover_color=primary_color,
         border_width=1,
         border_color=primary_color_light,
-        text_color="white",
-        text_color_disabled="#b9a6dd",
-        command=lambda: iniciar_update()
+        text_color="#d8ccef",
+        text_color_disabled="#8a7aa8",
+        cursor="hand2",
+        command=lambda: iniciar_update(repair=True)
     )
-    btn_update.pack(pady=10)
+    btn_update.pack(pady=(4, 10))
 
     def update_language_texts(*args):
         if not status["busy"]:
-            btn_update.configure(text=get_txt("verify_update_btn", "↓   Verificar y actualizar cliente"))
+            btn_update.configure(text=get_txt("repair_btn", "Reparar cliente"))
             show_idle_status()
     state.lang.trace_add("write", update_language_texts)
 
@@ -363,7 +371,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         threading.Thread(target=worker, daemon=True, name="client-check-now").start()
 
     if auto_verify:
-        logger.info("Launcher actualizado desde Verificar/Jugar: se sigue con la verificación del cliente.")
+        logger.info("Launcher actualizado desde Reparar/Jugar: se sigue con la verificación del cliente.")
         frame1.after(800, lambda: iniciar_update(on_auto_verify_done, launcher_first=False))
 
     return UpdatePanel(iniciar_update, lambda: status["busy"], check_now)

@@ -9,7 +9,7 @@ servidor:
 
 Los horarios salen de Data/Event/*.dat del GameServer vía la API. Es solo
 informativo: si la API no responde, dice "Estado no disponible" y no muestra
-horarios. Nunca frena Jugar ni Verificar (la consulta corre en otro hilo).
+horarios. Nunca frena Jugar ni Reparar (la consulta corre en otro hilo).
 """
 import tkinter.font as tkfont
 from datetime import datetime, timezone
