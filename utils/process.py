@@ -1,7 +1,6 @@
 import os
 import sys
 import ctypes
-import subprocess
 
 _mutex_handle = None
 
@@ -80,10 +79,13 @@ def process_exists(process_name):
     if name_lower in ("launcher.exe", "launcher.py", current_exe):
         return is_already_running()
 
+    # Nombre exacto: buscar el texto en la salida de tasklist daba falsos positivos
+    # ("main.exe" aparece dentro de "domain.exe"). Para saber si el juego de ESTA
+    # carpeta está abierto, usar services.client_files.game_running().
     try:
-        # Flag 0x08000000 es CREATE_NO_WINDOW
-        output = subprocess.check_output('tasklist', creationflags=0x08000000).decode('utf-8', errors='ignore')
-        return name_lower in output.lower()
+        import psutil
+        return any((p.info.get("name") or "").lower() == name_lower
+                   for p in psutil.process_iter(["name"]))
     except Exception:
         return False
 

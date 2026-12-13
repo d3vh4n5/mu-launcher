@@ -1,12 +1,10 @@
-import base64
 import sys
 import threading
 from pathlib import Path
-from tkinter import Label
 
 import customtkinter as ctk
 
-from assets.icono_data import ICONO_BASE64
+from utils.window_icon import set_window_icon
 from const.colors import bg_color, primary_color
 from services.launcher_update_service import check_and_update_launcher
 from updater import trigger_launcher_update
@@ -52,13 +50,8 @@ class StartupWindow:
         self.progress_bar.start()
 
     def _set_icon(self):
-        try:
-            icon_path = Path("temp_icon.ico")
-            icon_path.write_bytes(base64.b64decode(ICONO_BASE64))
-            self.window.iconbitmap(str(icon_path))
-            icon_path.unlink(missing_ok=True)
-        except Exception as error:
-            logger.debug(f"No se pudo cargar el icono de inicio: {error}")
+        # En la carpeta temporal del usuario: la del cliente puede no tener permiso de escritura
+        set_window_icon(self.window)
 
     def update_progress(self, message, progress=None):
         def update_ui():

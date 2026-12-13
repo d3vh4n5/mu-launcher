@@ -52,10 +52,19 @@ def set_tray_hint_shown():
 
 # sha256 del manifest con el que se verificó el cliente por última vez. Si el
 # manifest publicado cambia, hay una actualización del cliente pendiente.
-def get_verified_manifest_hash():
-    return _get("VerifiedManifestSha256")
+# Es uno por carpeta del cliente: en la misma PC puede haber varias copias y
+# cada una puede estar en una versión distinta.
+def _verified_name(client_dir):
+    import hashlib
+    import os
+    folder = os.path.normcase(os.path.abspath(client_dir))
+    return "VerifiedManifestSha256_" + hashlib.sha256(folder.encode("utf-8")).hexdigest()[:16]
 
 
-def set_verified_manifest_hash(value):
+def get_verified_manifest_hash(client_dir="."):
+    return _get(_verified_name(client_dir))
+
+
+def set_verified_manifest_hash(value, client_dir="."):
     if value:
-        _set("VerifiedManifestSha256", value)
+        _set(_verified_name(client_dir), value)

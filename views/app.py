@@ -2,16 +2,18 @@ from tkinter import Tk, Label, Frame
 import tkinter
 import customtkinter as ctk
 from components.frame_lang import load_frame_lang
-from components.frame_update import load_frame_update
+from components.frame_update import (load_frame_update, RESULT_OK, RESULT_OFFLINE,
+                                     RESULT_GAME_RUNNING, RESULT_LAUNCHER_UPDATE)
 from components.frame_window import load_frame_window
 from components.frame_audio import load_frame_audio
-from components.frame_server import load_frame_server
+# Selector de servidor desactivado: hay un solo servidor y el lugar se usa para otra cosa.
+# Para volver a mostrarlo, descomentar esto y el bloque "SELECTOR DE SERVIDOR" de abajo.
+# from components.frame_server import load_frame_server
 from components.frame_news import load_frame_news
 from const.config import PROJECT_NAME
-import base64
-import os
-from assets.icono_data import ICONO_BASE64
 from assets.imagenes_launcher_data import HERO
+from utils.window_icon import set_window_icon
+from services.client_files import game_running
 from functions.functions import abrir_enlace, launch_game
 from utils.image_converter import get_image_from_base64
 import pywinstyles
@@ -25,9 +27,10 @@ from utils.tray import TrayIcon
 from utils.process import listen_for_show_requests
 from utils.launcher_settings import CLOSE_TO_TRAY, tray_hint_shown, set_tray_hint_shown
 from utils.periodic import run_periodically
-from utils.process import process_exists
 from utils.logger import logger
-from services.launcher_update_service import fetch_launcher_info, check_and_update_launcher
+from services.launcher_update_service import (fetch_launcher_info, check_and_update_launcher,
+                                              prepare_launcher_update, request_verify_after_update,
+                                              consume_verify_after_update, AFTER_UPDATE_PLAY)
 from updater import trigger_launcher_update
 from const.config import UPDATE_CHECK_MS
 from tkinter import messagebox
@@ -51,11 +54,9 @@ class App():
         root.geometry(f"{app_width}x{app_heigh}+"+ str(x) + '+' + str(y))
         root.resizable(False, False)
         
-        img_icon_data = base64.b64decode(ICONO_BASE64)
-        with open("temp_icon.ico", "wb") as tmp:
-            tmp.write(img_icon_data)
-        root.iconbitmap("temp_icon.ico")
-        os.remove("temp_icon.ico")
+        # El ícono se escribe en la carpeta temporal del usuario, no en la del cliente
+        # (en Program Files no habría permiso de escritura)
+        set_window_icon(root)
         style(root)
         root.config(bg=bg_color)
         root.attributes("-alpha", 0.9)
@@ -96,10 +97,56 @@ class App():
             width=components_width,
             anchor=tkinter.CENTER,
             fg_color=primary_color,
-            state="normal" if state.can_launch == False else "normal", # Lo habilitaremos una vez cargados los servidores
         )
 
+        # Jugar = verificar y actualizar el cliente, y recién después abrir main.exe
+        update_panel = {"panel": None}
+        play_requested = {"value": False}
+
         def play():
+            panel = update_panel["panel"]
+            if panel is None:
+                return
+            # Con un cliente ya abierto no se pueden reemplazar sus archivos: si el
+            # cliente está al día se abre otra ventana; si hay una actualización, no
+            # (no se juega con versiones mezcladas): hay que cerrar todo y actualizar.
+            if game_running():
+                txt_play = get_txt("play", "JUGAR")
+                btn_play.configure(state="disabled", text=get_txt("verifying", "Verificando..."))
+
+                def on_checked(up_to_date):
+                    if not panel.busy:
+                        btn_play.configure(state="normal", text=f"{txt_play}     ")
+                    if up_to_date is False:
+                        logger.info("Segunda ventana bloqueada: hay una actualización del cliente.")
+                        messagebox.showwarning(PROJECT_NAME, get_txt("second_client_blocked"), parent=root)
+                        return
+                    if up_to_date is None:
+                        # Sin servidor no se puede saber: se abre igual
+                        logger.warning("No se pudo consultar el manifest: se abre otra ventana igual.")
+                    else:
+                        logger.info("Ya hay un main.exe abierto y el cliente está al día: se abre otro.")
+                    start_game()
+
+                panel.check_up_to_date(on_checked)
+                return
+            play_requested["value"] = True
+            panel.verify(on_play_verified)
+
+        def on_play_verified(result):
+            play_requested["value"] = False
+            if result in (RESULT_OK, RESULT_GAME_RUNNING):
+                start_game()
+            elif result == RESULT_OFFLINE:
+                # Sin servidor de archivos se juega con lo que hay (puede andar el juego igual)
+                logger.warning("No se pudo verificar el cliente (sin conexión): se abre igual.")
+                start_game()
+            elif result == RESULT_LAUNCHER_UPDATE:
+                pass  # se reinicia: el launcher nuevo verifica y abre el juego
+            elif messagebox.askyesno(PROJECT_NAME, get_txt("play_anyway"), parent=root):
+                start_game()
+
+        def start_game():
             launched = launch_game(
                 # server_var.get(),
                 "Online",
@@ -141,17 +188,41 @@ class App():
         # -------- FRAMES -----------------------------
         # Resolución, audio e idioma están en Options: acá van las noticias
         frame_news = Frame(root, bg=bg_color)
-        frame_server = Frame(root, bg=bg_color)
         frame_update = Frame(root, bg=bg_color)
 
         frame_news.pack(fill="x", pady=(0, 12))
-        frame_server.pack(fill="x", pady=(0, 6))
         frame_update.pack(fill="x", pady=(0, 8))
 
         load_frame_news(frame_news, state)
-        load_frame_server(frame_server, state, btn_play)
-        load_frame_update(frame_update, state, btn_play,
-                          on_client_update=lambda: notify_if_hidden(get_txt("client_update_notify")))
+
+        # -------- SELECTOR DE SERVIDOR (desactivado) --------
+        # Bajaba el ServerInfo.sse del servidor elegido. Con un solo servidor no
+        # hace falta: el ServerInfo.sse va en el manifest como cualquier archivo.
+        # frame_server = Frame(root, bg=bg_color)
+        # frame_server.pack(fill="x", pady=(0, 6))
+        # load_frame_server(frame_server, state, btn_play)
+
+        # Verificar: primero el launcher. Corre en el hilo de la verificación.
+        def update_launcher_before_verify(progress_cb):
+            if launcher_update["applying"] or game_running():
+                return False
+            info = check_and_update_launcher(progress_cb)
+            if not info or not info.get("_new_launcher_path"):
+                return False  # ya está al día (o falló): se sigue con los archivos
+            # El launcher nuevo, al abrir, sigue solo con la verificación del cliente
+            # (y abre el juego si esto empezó con Jugar)
+            request_verify_after_update(then_play=play_requested["value"])
+            launcher_update["applying"] = True
+            root.after(0, finish_launcher_update, info)
+            return True
+
+        after_update = consume_verify_after_update()
+        update_panel["panel"] = load_frame_update(
+            frame_update, state, btn_play,
+            on_client_update=lambda: notify_if_hidden(get_txt("client_update_notify")),
+            before_verify=update_launcher_before_verify,
+            auto_verify=bool(after_update),
+            on_auto_verify_done=on_play_verified if after_update == AFTER_UPDATE_PLAY else None)
 
         #Aqc'a cargo el btn a la GUI
         btn_container.pack()
@@ -174,7 +245,7 @@ class App():
         # Al iniciar ya se actualiza solo. Si sale una versión con el launcher abierto,
         # no se reinicia por su cuenta (podría estar jugando): la versión pasa a ser
         # un enlace "Actualizar a X" y, si está en la bandeja, se avisa con una notificación.
-        launcher_update = {"version": None, "notified": None, "applying": False}
+        launcher_update = {"version": None, "notified": None, "applying": False, "prepared": None}
 
         def refresh_version_label(*args):
             txts = TEXTS.get(state.lang.get(), TEXTS["Spn"])
@@ -196,6 +267,11 @@ class App():
             if new_version != launcher_update["version"]:
                 launcher_update["version"] = new_version
                 refresh_version_label()
+            if new_version and launcher_update["prepared"] != new_version:
+                # Se baja en silencio: al aplicarla el reemplazo es inmediato
+                launcher_update["prepared"] = new_version
+                threading.Thread(target=prepare_launcher_update, args=(info,), daemon=True,
+                                 name="launcher-prefetch").start()
             if new_version and launcher_update["notified"] != new_version:
                 launcher_update["notified"] = new_version
                 logger.info(f"Nueva versión del launcher disponible: {new_version}")
@@ -205,7 +281,7 @@ class App():
             if not launcher_update["version"] or launcher_update["applying"]:
                 return
             # El juego depende del mutex del launcher: no se reemplaza con el juego abierto
-            if process_exists("main.exe"):
+            if game_running():
                 messagebox.showinfo(PROJECT_NAME, get_txt("close_game_first"), parent=root)
                 return
             launcher_update["applying"] = True

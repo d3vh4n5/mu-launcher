@@ -35,10 +35,22 @@ APP_DATA_DIR = _app_data_dir()
 TEMP_DIR = APP_DATA_DIR / "temp"
 LOGS_DIR = APP_DATA_DIR / "logs"
 NEW_LAUNCHER_EXE = TEMP_DIR / "new_launcher.exe"
+# Versión nueva bajada en segundo plano, lista para instalar (no la borra la limpieza)
+READY_LAUNCHER_EXE = TEMP_DIR / "ready_launcher.exe"
+# Marca: después de actualizar el launcher, seguir con la verificación del cliente
+VERIFY_AFTER_UPDATE = APP_DATA_DIR / "verify_after_update.json"
 
 # Ubicaciones viejas, para limpiarlas al migrar
 LEGACY_TEMP_DIR = CLIENT_DIR / "Data" / "temp"
 LEGACY_UPDATER_EXE = CLIENT_DIR / "updater.exe"
+
+
+def hash_cache_file(client_dir=None) -> Path:
+    """sha256 ya calculados de los archivos del cliente. Uno por carpeta del
+    cliente: en la misma PC puede haber varias copias."""
+    import hashlib
+    folder = os.path.normcase(os.path.abspath(str(client_dir or CLIENT_DIR)))
+    return APP_DATA_DIR / f"hash_cache_{hashlib.sha256(folder.encode('utf-8')).hexdigest()[:16]}.json"
 
 
 def ensure_runtime_dirs():

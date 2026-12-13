@@ -1,4 +1,7 @@
+import os
 import sys
+import json
+import time
 import shutil
 import hashlib
 import requests
@@ -6,7 +9,7 @@ from pathlib import Path
 
 from const.config import API_URL, API_KEY, BASE_DIR, VERSION
 from const.paths import (
-    TEMP_DIR, NEW_LAUNCHER_EXE, UPDATER_EXE,
+    TEMP_DIR, NEW_LAUNCHER_EXE, UPDATER_EXE, READY_LAUNCHER_EXE, VERIFY_AFTER_UPDATE, CLIENT_DIR,
     LEGACY_TEMP_DIR, LEGACY_UPDATER_EXE, ensure_runtime_dirs,
 )
 from utils.logger import logger
@@ -103,6 +106,147 @@ def _download_file(url, destination, headers, progress_callback=None, message="D
             part_path.unlink()
     logger.info(f"Descarga finalizada: destino={destination.resolve()}, bytes={downloaded_bytes}")
 
+def _discard_ready_launcher():
+    try:
+        if READY_LAUNCHER_EXE.exists():
+            READY_LAUNCHER_EXE.unlink()
+            logger.info(f"Borrado launcher pre-descargado que ya no sirve: {READY_LAUNCHER_EXE}")
+    except Exception as e:
+        logger.warning(f"No se pudo borrar {READY_LAUNCHER_EXE}: {e}")
+
+
+def _ready_launcher_matches(expected_sha256):
+    if not expected_sha256 or not READY_LAUNCHER_EXE.exists():
+        return False
+    try:
+        return _sha256_of(READY_LAUNCHER_EXE) == expected_sha256.lower()
+    except Exception:
+        return False
+
+
+def _take_ready_launcher(expected_sha256, destination):
+    """
+    Si la versión publicada ya se bajó en segundo plano (y su sha256 coincide),
+    la mueve a `destination` y devuelve True: no hace falta descargarla otra vez.
+    """
+    if _ready_launcher_matches(expected_sha256):
+        try:
+            READY_LAUNCHER_EXE.replace(destination)
+            logger.info(f"Se usa el launcher ya descargado en segundo plano: {destination}")
+            return True
+        except Exception as e:
+            logger.warning(f"No se pudo usar el launcher pre-descargado: {e}")
+    _discard_ready_launcher()
+    return False
+
+
+def _ensure_updater(launcher_info, headers, progress_callback=None):
+    """Deja Data/Launcher/updater.exe igual al publicado (solo en el exe compilado)."""
+    updater_path = UPDATER_EXE
+    updater_path.parent.mkdir(parents=True, exist_ok=True)
+    updater_sha256 = launcher_info.get("updaterSha256")
+    # Si el updater local no coincide con el publicado (viejo o corrupto), se vuelve a bajar
+    if updater_path.exists() and updater_sha256 and _sha256_of(updater_path) != updater_sha256.lower():
+        logger.info("updater.exe local distinto del publicado; se descargará de nuevo.")
+        updater_path.unlink()
+    updater_exists = updater_path.exists()
+    logger.info(
+        f"Comprobando updater: ruta={updater_path.resolve()}, existe={updater_exists}, "
+        f"modo_compilado={getattr(sys, 'frozen', False)}"
+    )
+    if getattr(sys, "frozen", False) and not updater_exists:
+        updater_url = _extract_url(launcher_info.get("updaterUrl"))
+        if not updater_url:
+            raise ValueError("No se encontró updater.exe ni updaterUrl")
+        logger.info(f"updater.exe no encontrado. Descargando actualizador desde {updater_url}")
+        if progress_callback:
+            progress_callback("Descargando actualizador", None)
+        _download_file(updater_url, updater_path, headers, progress_callback, "Descargando actualizador",
+                       expected_sha256=updater_sha256)
+    elif not getattr(sys, "frozen", False):
+        logger.info("Modo desarrollo: se utilizará updater.updater como módulo.")
+    else:
+        logger.info("updater.exe ya está presente; no se descargará.")
+    return updater_path
+
+
+def prepare_launcher_update(launcher_info):
+    """
+    Baja en segundo plano la versión nueva del launcher (y el updater si falta) y la
+    deja lista en READY_LAUNCHER_EXE. No instala nada: al tocar Verificar, el enlace
+    de versión o al volver a abrir el launcher, el reemplazo es inmediato.
+    Devuelve True si quedó lista.
+    """
+    try:
+        if not launcher_info or not launcher_info.get("needUpdate"):
+            return False
+        expected = launcher_info.get("launcherSha256")
+        file_url = _extract_url(launcher_info.get("launcherUrl"))
+        if not expected or not file_url:
+            return False  # sin sha256 no se puede confiar en un archivo guardado de antes
+        if launcher_info.get("name", "launcher.exe").lower() != "launcher.exe":
+            return False
+        headers = {"x-api-key": API_KEY}
+        ensure_runtime_dirs()
+        if not _ready_launcher_matches(expected):
+            logger.info(f"Bajando en segundo plano el launcher {launcher_info.get('version')}...")
+            _download_file(file_url, READY_LAUNCHER_EXE, headers, expected_sha256=expected)
+        _ensure_updater(launcher_info, headers)
+        logger.info(f"Launcher {launcher_info.get('version')} listo para instalar.")
+        return True
+    except Exception as e:
+        logger.warning(f"No se pudo pre-descargar el launcher nuevo: {e}")
+        return False
+
+
+def _client_key(client_dir):
+    return os.path.normcase(os.path.abspath(str(client_dir)))
+
+
+AFTER_UPDATE_VERIFY = "verify"  # verificar el cliente
+AFTER_UPDATE_PLAY = "play"      # verificar el cliente y abrir el juego
+
+
+def request_verify_after_update(client_dir=None, then_play=False):
+    """Pide que el launcher que se abra después de actualizarse verifique el cliente
+    (y, con then_play, que después abra el juego: se actualizó al tocar Jugar)."""
+    try:
+        VERIFY_AFTER_UPDATE.parent.mkdir(parents=True, exist_ok=True)
+        VERIFY_AFTER_UPDATE.write_text(json.dumps({
+            "client_dir": _client_key(client_dir or CLIENT_DIR),
+            "time": time.time(),
+            "action": AFTER_UPDATE_PLAY if then_play else AFTER_UPDATE_VERIFY,
+        }), encoding="utf-8")
+    except Exception as e:
+        logger.warning(f"No se pudo guardar la marca de verificación: {e}")
+
+
+def consume_verify_after_update(client_dir=None, max_age_s=15 * 60):
+    """
+    Qué hacer al abrir si el launcher se reinició para actualizarse desde
+    Verificar o Jugar: AFTER_UPDATE_VERIFY, AFTER_UPDATE_PLAY o False (nada).
+    La marca se borra siempre: es de un uso.
+    Va en un archivo y no como argumento porque el updater viejo relanza sin argumentos.
+    """
+    try:
+        if not VERIFY_AFTER_UPDATE.exists():
+            return False
+        data = json.loads(VERIFY_AFTER_UPDATE.read_text(encoding="utf-8"))
+        VERIFY_AFTER_UPDATE.unlink()
+        fresh = 0 <= time.time() - float(data.get("time", 0)) <= max_age_s
+        same_client = data.get("client_dir") == _client_key(client_dir or CLIENT_DIR)
+        if not (fresh and same_client):
+            return False
+        return AFTER_UPDATE_PLAY if data.get("action") == AFTER_UPDATE_PLAY else AFTER_UPDATE_VERIFY
+    except Exception as e:
+        logger.warning(f"No se pudo leer la marca de verificación: {e}")
+        try:
+            VERIFY_AFTER_UPDATE.unlink()
+        except Exception:
+            pass
+        return False
+
+
 def fetch_launcher_info():
     """
     Solo consulta si hay una versión nueva del launcher, sin descargar nada.
@@ -159,6 +303,7 @@ def check_and_update_launcher(progress_callback=None):
 
         if not launcher_info.get("needUpdate", False):
             logger.info("El launcher ya está actualizado; no se descargará ningún archivo.")
+            _discard_ready_launcher()
             if progress_callback:
                 progress_callback("Launcher actualizado", 1.0)
             if not getattr(sys, "frozen", False):
@@ -190,46 +335,17 @@ def check_and_update_launcher(progress_callback=None):
         new_launcher_path = NEW_LAUNCHER_EXE
         logger.info(f"Destino temporal del launcher: {new_launcher_path.resolve()}")
 
-        _download_file(
-            file_url,
-            new_launcher_path,
-            headers,
-            progress_callback,
-            "Descargando actualización",
-            expected_sha256=launcher_info.get("launcherSha256"),
-        )
+        if not _take_ready_launcher(launcher_info.get("launcherSha256"), new_launcher_path):
+            _download_file(
+                file_url,
+                new_launcher_path,
+                headers,
+                progress_callback,
+                "Descargando actualización",
+                expected_sha256=launcher_info.get("launcherSha256"),
+            )
 
-        updater_path = UPDATER_EXE
-        updater_path.parent.mkdir(parents=True, exist_ok=True)
-        updater_sha256 = launcher_info.get("updaterSha256")
-        # Si el updater local no coincide con el publicado (viejo o corrupto), se vuelve a bajar
-        if updater_path.exists() and updater_sha256 and _sha256_of(updater_path) != updater_sha256.lower():
-            logger.info("updater.exe local distinto del publicado; se descargará de nuevo.")
-            updater_path.unlink()
-        updater_exists = updater_path.exists()
-        logger.info(
-            f"Comprobando updater: ruta={updater_path.resolve()}, existe={updater_exists}, "
-            f"modo_compilado={getattr(sys, 'frozen', False)}"
-        )
-        if getattr(sys, "frozen", False) and not updater_exists:
-            updater_url = _extract_url(launcher_info.get("updaterUrl"))
-            if not updater_url:
-                raise ValueError("No se encontró updater.exe ni updaterUrl")
-            logger.info(f"URL del updater recibida: {updater_url}")
-            logger.info("updater.exe no encontrado. Descargando actualizador...")
-            if progress_callback:
-                progress_callback("Descargando actualizador", None)
-            if not getattr(sys, "frozen", False):
-                print(f"[launcher] Descargando updater desde: {updater_url}")
-            _download_file(updater_url, updater_path, headers, progress_callback, "Descargando actualizador",
-                           expected_sha256=updater_sha256)
-            logger.info(f"Verificación posterior del updater: existe={updater_path.exists()}, ruta={updater_path.resolve()}")
-            if not getattr(sys, "frozen", False):
-                print(f"[launcher] Updater descargado: {updater_path}")
-        elif not getattr(sys, "frozen", False):
-            logger.info("Modo desarrollo: se utilizará updater.updater como módulo.")
-        else:
-            logger.info("updater.exe ya está presente; no se descargará.")
+        updater_path = _ensure_updater(launcher_info, headers, progress_callback)
 
         launcher_info["_new_launcher_path"] = str(new_launcher_path)
         launcher_info["_current_exe"] = str(current_exe)

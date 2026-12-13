@@ -42,8 +42,11 @@ pyinstaller --noconfirm --onefile --windowed --name tool --icon=icon.ico client-
 * **Comportamiento**:
   * **Verificación al inicio**: Comprueba automáticamente en el servidor si existe una nueva versión de `launcher.exe`. Si la hay, la descarga a `data/temp/new_launcher.exe` y ejecuta el `updater.exe`.
   * **Configuración del cliente**: Permite seleccionar resolución, modo ventana, sonido/música, volumen e idioma (`Spn`, `Eng`, `Por`).
-  * **Actualizador de archivos de juego**: Al presionar "Verificar y Actualizar", descarga los archivos del cliente que falten o cuyo SHA256 no coincida con el servidor.
-  * **Lanzamiento**: Guarda las preferencias en el Registro de Windows (`HKCU\Software\Webzen\MU\config`) e inicia `main.exe`.
+  * **Actualizador de archivos de juego**: "Jugar" y "Verificar y Actualizar" descargan los archivos del cliente que falten o cuyo SHA256 no coincida con el `manifest.json` publicado, y borran los que el manifest lista en `deleted` (lo que se sacó del cliente al publicar en modo espejo).
+    * Las descargas van por partes a `<archivo>.part` y solo reemplazan el archivo si el SHA256 coincide.
+    * Los SHA256 ya calculados se guardan en `%LOCALAPPDATA%\MuCampana\hash_cache_*.json` (por tamaño y fecha de modificación): verificar un cliente sin cambios no vuelve a leer todos los archivos.
+  * **Lanzamiento**: "Jugar" primero verifica y actualiza el cliente (y el launcher, si hay versión nueva: el launcher nuevo sigue solo y abre el juego). Sin conexión con el servidor de archivos abre el juego igual; si algún archivo no se pudo actualizar, pregunta. Con un `main.exe` ya abierto no se puede actualizar (los archivos están en uso): abre otra ventana solo si el cliente está al día; si hay una actualización, la bloquea y pide cerrar todas las ventanas y tocar Jugar. Sin conexión para consultarlo, la abre igual. Guarda las preferencias en el Registro de Windows (`HKCU\Software\Webzen\MU\config`) e inicia `main.exe`.
+  * **Selector de servidor**: desactivado (comentado en `views/app.py`); `components/frame_server.py` sigue en el código.
 
 ### 🔄 2. Updater (`updater.exe`)
 * **Ubicación**: Misma carpeta raíz que `launcher.exe`.

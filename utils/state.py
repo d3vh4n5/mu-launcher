@@ -16,7 +16,10 @@ class AppState:
         )
         self.audio = BooleanVar(value=get_registry_value("SoundOnOff") == 1)
         self.music = BooleanVar(value=get_registry_value("MusicOnOff") == 1)
-        self.volume = IntVar(value=get_registry_value("VolumeLevel") or 5)
+        # get_registry_value devuelve False si no existe; 0 es un volumen válido
+        # (con "or 5" el volumen 0 volvía a 5 al reabrir)
+        vol = get_registry_value("VolumeLevel")
+        self.volume = IntVar(value=vol if type(vol) is int and 0 <= vol <= 10 else 5)
         val_reg = get_registry_value("LangSelection")
         self.lang = StringVar(
             value=val_reg if val_reg in ["Spn", "Eng", "Por"] else "Eng"
