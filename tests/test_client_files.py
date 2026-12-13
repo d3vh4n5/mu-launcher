@@ -206,6 +206,39 @@ class GameOptionsStateTest(unittest.TestCase):
         state.color_depth.set(32)
         state.save_all()
         self.assertIn(("ColorDepth", 1, "REG_DWORD"), self.written)
+        self.assertEqual(state.user_id.get(), "juan")  # queda lo que se guardó
+
+    def test_releer_toma_el_usuario_que_guardo_el_juego(self):
+        # Launcher abierto desde antes; main.exe guarda otro usuario; se abre Opciones
+        self.values.update({"ID": "viejo", "ColorDepth": 1})
+        state = self.st.AppState()
+        self.values.update({"ID": "nuevo", "ColorDepth": 0})
+        state.reload_game_account()
+        state.save_all()
+        self.assertIn(("ID", "nuevo", "REG_SZ"), self.written)
+        self.assertIn(("ColorDepth", 0, "REG_DWORD"), self.written)
+
+
+class VerifyRunsTest(unittest.TestCase):
+    def test_reparar_con_una_verificacion_en_curso_queda_en_espera(self):
+        from components.frame_update import VerifyRuns
+        runs = VerifyRuns()
+        self.assertTrue(runs.request(repair=False))   # arranca
+        self.assertFalse(runs.request(repair=True))   # ocupado: no arranca otra
+        self.assertTrue(runs.finish())                # al terminar, arranca la reparación
+        self.assertTrue(runs.busy)                    # sin hueco para que se cuele otra
+        self.assertFalse(runs.finish())               # terminó la reparación: nada pendiente
+        self.assertFalse(runs.busy)
+
+    def test_reparar_no_busca_launcher_nuevo(self):
+        # Si se actualizara el launcher, el nuevo haría una verificación normal y
+        # diría "actualizado" sin haber reparado
+        from components.frame_update import UpdatePanel
+        calls = []
+        panel = UpdatePanel(lambda *a, **k: calls.append((a, k)), lambda: False,
+                            lambda cb: None, lambda: "JUGAR")
+        panel.repair()
+        self.assertEqual(calls, [((None, False), {"repair": True})])
 
 
 class FakeResponse:

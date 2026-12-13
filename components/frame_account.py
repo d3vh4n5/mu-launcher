@@ -16,6 +16,9 @@ def load_frame_account(frame, state: AppState):
     def get_txt(key, fallback=""):
         return TEXTS.get(state.lang.get(), TEXTS["Spn"]).get(key, fallback)
 
+    # Lo que haya guardado el juego desde que se abrió el launcher
+    state.reload_game_account()
+
     lbl_user = Label(frame, text=get_txt("user_label", "Usuario"), bg="black", fg="white")
     lbl_user.pack()
     # Sin textvariable: con una variable ligada CTkEntry no muestra el placeholder

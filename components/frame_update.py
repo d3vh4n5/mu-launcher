@@ -41,6 +41,33 @@ def format_mb(n_bytes):
     return f"{n_bytes / (1024 * 1024):.1f} MB"
 
 
+class VerifyRuns:
+    """Una verificación a la vez. Un Reparar pedido mientras corre otra no se
+    pierde: queda en espera y arranca cuando esa termina (si no, la otra diría
+    "¡Cliente actualizado!" sin haber reparado)."""
+
+    def __init__(self):
+        self.busy = False
+        self.repair_next = False
+
+    def request(self, repair=False):
+        """True si hay que arrancar ya; si está ocupado y es Reparar, queda en espera."""
+        if self.busy:
+            self.repair_next = self.repair_next or repair
+            return False
+        self.busy = True
+        return True
+
+    def finish(self):
+        """Terminó la que corría. True si hay un Reparar en espera (ya marcado como
+        en curso: hay que arrancarlo)."""
+        if self.repair_next:
+            self.repair_next = False
+            return True
+        self.busy = False
+        return False
+
+
 class UpdatePanel:
     """Lo que el resto del launcher puede pedirle al panel de actualización."""
 
@@ -63,7 +90,9 @@ class UpdatePanel:
 
     def repair(self):
         """Reparar cliente: verifica leyendo todos los archivos (sin la caché)."""
-        self._start(None, True, repair=True)
+        # Sin buscar launcher nuevo: si se actualizara, el launcher nuevo haría una
+        # verificación normal y diría "actualizado" sin haber reparado
+        self._start(None, False, repair=True)
 
     def idle_text(self):
         """Texto de Jugar en reposo: "JUGAR" o "ACTUALIZAR Y JUGAR" si hay algo pendiente."""
@@ -91,7 +120,8 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
     # busy: hay una verificación en curso. pending: hay archivos distintos a los
     # publicados. notified: hash ya avisado. outdated: manifest con el que ya se
     # comparó y el cliente estaba desactualizado. waiting: on_done pendientes.
-    status = {"busy": False, "pending": False, "notified": None, "outdated": None, "waiting": [],
+    runs = VerifyRuns()
+    status = {"pending": False, "notified": None, "outdated": None, "waiting": [],
               "phase": ""}
     cache = HashCache(str(hash_cache_file()))
 
@@ -110,7 +140,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         return get_txt("play", "JUGAR")
 
     def show_idle():
-        if not status["busy"]:
+        if not runs.busy:
             btn_play.configure(text=idle_text())
 
     def set_phase(key, fallback):
@@ -137,12 +167,12 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         (Reparar cliente). Si ya hay una verificación en curso, se espera a esa."""
         if on_done:
             status["waiting"].append(on_done)
-        if status["busy"]:
-            return
-        status["busy"] = True
-        thread = threading.Thread(target=proceso_verificacion, args=(launcher_first, repair),
-                                  daemon=True, name="client-verify")
-        thread.start()
+        if runs.request(repair):
+            start_thread(launcher_first, repair)
+
+    def start_thread(launcher_first, repair):
+        threading.Thread(target=proceso_verificacion, args=(launcher_first, repair),
+                         daemon=True, name="client-verify").start()
 
     def download_all(session, to_download):
         """Baja la lista con progreso por bytes. Devuelve las rutas que fallaron."""
@@ -278,9 +308,15 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
                 pass  # la ventana se cerró
 
     def finish_verification(result):
-        status["busy"] = False
         if result == RESULT_OK:
             status["pending"] = False
+        if runs.finish():
+            if result != RESULT_LAUNCHER_UPDATE:
+                # Reparar pedido mientras corría esta: va ahora. Los que esperaban
+                # (por ejemplo Jugar) esperan también a la reparación.
+                start_thread(False, True)
+                return
+            runs.busy = False  # el launcher se reinicia: no se repara ahora
         if result != RESULT_LAUNCHER_UPDATE:
             # Si el launcher se está por reiniciar, Jugar queda bloqueado
             btn_play.set_progress(None)
@@ -311,7 +347,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             cache.save()
 
     def on_client_checked(result):
-        if not result or status["busy"]:
+        if not result or runs.busy:
             return
         remote_hash, up_to_date = result
         # El botón pudo terminar de actualizar mientras se comparaba
@@ -361,4 +397,4 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         logger.info("Launcher actualizado desde Reparar/Jugar: se sigue con la verificación del cliente.")
         frame1.after(800, lambda: iniciar_update(on_auto_verify_done, launcher_first=False))
 
-    return UpdatePanel(iniciar_update, lambda: status["busy"], check_now, idle_text)
+    return UpdatePanel(iniciar_update, lambda: runs.busy, check_now, idle_text)
