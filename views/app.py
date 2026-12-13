@@ -10,6 +10,7 @@ from components.frame_audio import load_frame_audio
 # Para volver a mostrarlo, descomentar esto y el bloque "SELECTOR DE SERVIDOR" de abajo.
 # from components.frame_server import load_frame_server
 from components.frame_news import load_frame_news
+from components.frame_status import load_frame_status
 from const.config import PROJECT_NAME
 from assets.imagenes_launcher_data import HERO
 from utils.window_icon import set_window_icon
@@ -188,12 +189,16 @@ class App():
         # -------- FRAMES -----------------------------
         # Resolución, audio e idioma están en Options: acá van las noticias
         frame_news = Frame(root, bg=bg_color)
+        frame_status = Frame(root, bg=bg_color)
         frame_update = Frame(root, bg=bg_color)
 
-        frame_news.pack(fill="x", pady=(0, 12))
+        frame_news.pack(fill="x", pady=(0, 8))
+        frame_status.pack(fill="x", pady=(0, 10))
         frame_update.pack(fill="x", pady=(0, 8))
 
         load_frame_news(frame_news, state)
+        # Estado del servidor y próximos eventos (donde estaba el selector de servidor)
+        load_frame_status(frame_status, state)
 
         # -------- SELECTOR DE SERVIDOR (desactivado) --------
         # Bajaba el ServerInfo.sse del servidor elegido. Con un solo servidor no

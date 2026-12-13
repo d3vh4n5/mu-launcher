@@ -1,5 +1,12 @@
 TEXTS = {
     "Spn": {
+        "status_online": "Online",
+        "status_offline": "Offline",
+        "status_players": "{n} jugadores",
+        "status_unavailable": "Estado no disponible",
+        "status_loading": "Consultando el servidor...",
+        "event_live": "¡En curso!",
+        "invasion": "Invasión",
         "second_client_blocked": "Hay una actualización del cliente. Para abrir otra ventana del juego, cerrá todas las que tengas abiertas y tocá Jugar para actualizar.",
         "verifying_label": "Verificando",
         "play_anyway": "No se pudo actualizar todo el cliente. ¿Querés jugar igual con los archivos actuales?",
@@ -49,6 +56,13 @@ TEXTS = {
         "close_game_first": "Cerrá el juego antes de actualizar el launcher."
     },
     "Eng": {
+        "status_online": "Online",
+        "status_offline": "Offline",
+        "status_players": "{n} players",
+        "status_unavailable": "Status unavailable",
+        "status_loading": "Checking the server...",
+        "event_live": "Live now!",
+        "invasion": "Invasion",
         "second_client_blocked": "A client update is available. To open another game window, close all open game windows and click Play to update.",
         "verifying_label": "Verifying",
         "play_anyway": "The client could not be fully updated. Play anyway with the current files?",
@@ -98,6 +112,13 @@ TEXTS = {
         "close_game_first": "Close the game before updating the launcher."
     },
     "Por": {
+        "status_online": "Online",
+        "status_offline": "Offline",
+        "status_players": "{n} jogadores",
+        "status_unavailable": "Status indisponível",
+        "status_loading": "Consultando o servidor...",
+        "event_live": "Ao vivo!",
+        "invasion": "Invasão",
         "second_client_blocked": "Há uma atualização do cliente. Para abrir outra janela do jogo, feche todas as janelas abertas e clique em Jogar para atualizar.",
         "verifying_label": "Verificando",
         "play_anyway": "Não foi possível atualizar todo o cliente. Jogar mesmo assim com os arquivos atuais?",

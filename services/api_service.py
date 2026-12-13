@@ -44,6 +44,23 @@ class ServerService:
             logger.error(f"Error al obtener noticias: {e}")
             return None
 
+    def fetch_status(self):
+        """
+        Estado del servidor y próximos eventos: {"online", "players", "serverTime",
+        "events"}. Devuelve None si la API no respondió.
+        """
+        try:
+            response = requests.get(
+                f"{API_URL}/api/v2/launcher/status",
+                headers=self.headers,
+                timeout=8
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            logger.warning(f"Error al obtener el estado del servidor: {e}")
+            return None
+
     def download_and_replace_config(self, base_url, file_path_api, local_filename="ServerInfo.sse"):
         """
         Descarga el archivo desde la API y pisa el archivo local.

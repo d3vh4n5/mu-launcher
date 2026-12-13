@@ -25,11 +25,12 @@ LAUNCHER_MUTEX = "MuCampanaLauncherMtx"
 # Con el launcher abierto (por ejemplo varios días en la bandeja) se vuelve a consultar
 NEWS_REFRESH_MS = 10 * 60 * 1000     # noticias
 UPDATE_CHECK_MS = 30 * 60 * 1000     # nueva versión del launcher y del cliente
+STATUS_REFRESH_MS = 60 * 1000        # estado del servidor y próximos eventos
 # =========================
 # CONFIGURACIÓN
 # =========================
 app_width=300
-app_heigh=630
+app_heigh=680  # 674 px de contenido con el bloque de estado y eventos
 components_width=250
 
 RESOLUTION_MAP = {
