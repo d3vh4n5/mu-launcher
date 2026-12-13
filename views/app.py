@@ -11,6 +11,7 @@ from components.frame_audio import load_frame_audio
 # from components.frame_server import load_frame_server
 from components.frame_news import load_frame_news
 from components.frame_status import load_frame_status
+from components.play_button import PlayButton
 from const.config import PROJECT_NAME
 from assets.imagenes_launcher_data import HERO
 from utils.window_icon import set_window_icon
@@ -20,7 +21,7 @@ from utils.image_converter import get_image_from_base64
 import pywinstyles
 from utils.state import AppState
 from utils.styles import style
-from const.colors import bg_color, primary_color
+from const.colors import bg_color, primary_color, primary_color_light
 from const.config import app_width,app_heigh, VERSION, components_width, REGISTER_URL
 from const.texts import TEXTS
 from views.options_window import Options
@@ -91,13 +92,17 @@ class App():
         frame_btn_play.grid(row=0, column=0)
         frame_btn_play.pack_propagate(False)
         
-        btn_play = ctk.CTkButton(
+        btn_play = PlayButton(
             frame_btn_play,
-            text=f"{TEXTS[state.lang.get()]['play']}     ",
+            text=TEXTS[state.lang.get()]["play"],
+            command=None,
+            width=210,
             height=40,
-            width=components_width,
-            anchor=tkinter.CENTER,
             fg_color=primary_color,
+            hover_color=primary_color_light,
+            fill_color=primary_color,
+            track_color="#2a1f3d",
+            bg="black",
         )
 
         # Jugar = verificar y actualizar el cliente, y recién después abrir main.exe
@@ -112,12 +117,11 @@ class App():
             # cliente está al día se abre otra ventana; si hay una actualización, no
             # (no se juega con versiones mezcladas): hay que cerrar todo y actualizar.
             if game_running():
-                txt_play = get_txt("play", "JUGAR")
-                btn_play.configure(state="disabled", text=get_txt("verifying", "Verificando..."))
+                btn_play.configure(state="disabled", text=get_txt("verifying_btn", "VERIFICANDO"))
 
                 def on_checked(up_to_date):
                     if not panel.busy:
-                        btn_play.configure(state="normal", text=f"{txt_play}     ")
+                        btn_play.configure(state="normal", text=panel.idle_text())
                     if up_to_date is False:
                         logger.info("Segunda ventana bloqueada: hay una actualización del cliente.")
                         messagebox.showwarning(PROJECT_NAME, get_txt("second_client_blocked"), parent=root)
@@ -194,7 +198,6 @@ class App():
 
         frame_news.pack(fill="x", pady=(0, 8))
         frame_status.pack(fill="x", pady=(0, 10))
-        frame_update.pack(fill="x", pady=(0, 8))
 
         load_frame_news(frame_news, state)
         # Estado del servidor y próximos eventos (donde estaba el selector de servidor)
@@ -231,11 +234,13 @@ class App():
 
         #Aqc'a cargo el btn a la GUI
         btn_container.pack()
+        # Debajo de Jugar: una línea con el detalle de la verificación o el error
+        frame_update.pack(fill="x")
 
         # Enlace
         label = Label(root, text=TEXTS[state.lang.get()]["register"], fg="dodger blue", cursor="hand2", font=("Arial", 10))
-        label.config(bg=bg_color, pady=10)
-        label.pack(pady=(10, 0))
+        label.config(bg=bg_color, pady=6)
+        label.pack(pady=(2, 0))
         label.bind(
             "<Button-1>",
             lambda event: abrir_enlace(event, register_url or REGISTER_URL)
@@ -321,7 +326,9 @@ class App():
         def update_app_texts(*args):
             lang = state.lang.get()
             txts = TEXTS.get(lang, TEXTS["Spn"])
-            btn_play.configure(text=f"{txts.get('play', 'JUGAR')}     ")
+            panel = update_panel["panel"]
+            if panel is not None and not panel.busy:
+                btn_play.configure(text=panel.idle_text())
             label.config(text=txts.get("register", "Registrarse"))
             refresh_version_label()
 

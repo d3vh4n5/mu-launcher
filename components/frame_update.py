@@ -5,7 +5,7 @@ import time
 import urllib.parse
 
 import requests
-from customtkinter import CTkProgressBar, CTkButton, CTkLabel
+from customtkinter import CTkLabel
 
 from const.colors import *
 from const.config import MU_SERVER_URL, API_KEY, components_width, UPDATE_CHECK_MS
@@ -22,6 +22,7 @@ from utils.launcher_settings import get_verified_manifest_hash, set_verified_man
 CLIENT_URL = f"{MU_SERVER_URL}/downloads/Mu99bClassic/Client/"
 MANIFEST_URL = f"{MU_SERVER_URL}/downloads/Mu99bClassic/manifest.json"
 PENDING_COLOR = "#ffa500"
+DETAIL_COLOR = "#adadad"
 # (conexión, lectura): si el servidor no contesta se reintenta antes
 TIMEOUT = (10, 60)
 # La barra y el texto se refrescan como mucho cada tanto (no por cada parte bajada)
@@ -43,10 +44,11 @@ def format_mb(n_bytes):
 class UpdatePanel:
     """Lo que el resto del launcher puede pedirle al panel de actualización."""
 
-    def __init__(self, start, is_busy, check):
+    def __init__(self, start, is_busy, check, idle_text):
         self._start = start
         self._is_busy = is_busy
         self._check = check
+        self._idle_text = idle_text
 
     def check_up_to_date(self, on_done):
         """Sin bajar nada: on_done(True) si el cliente es igual al publicado,
@@ -59,6 +61,14 @@ class UpdatePanel:
         el hilo de tk. Si ya hay una verificación en curso, espera a esa."""
         self._start(on_done, launcher_first)
 
+    def repair(self):
+        """Reparar cliente: verifica leyendo todos los archivos (sin la caché)."""
+        self._start(None, True, repair=True)
+
+    def idle_text(self):
+        """Texto de Jugar en reposo: "JUGAR" o "ACTUALIZAR Y JUGAR" si hay algo pendiente."""
+        return self._idle_text()
+
     @property
     def busy(self):
         return self._is_busy()
@@ -67,6 +77,8 @@ class UpdatePanel:
 def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
                       before_verify=None, auto_verify=False, on_auto_verify_done=None):
     """
+    El progreso se ve en btn_play (un PlayButton: se llena y dice "DESCARGANDO 34%");
+    en frame1 queda una sola línea chica con el detalle o el error.
     on_client_update(): se llama una vez por cada manifest nuevo detectado
     mientras el launcher está abierto (para avisar desde la bandeja).
     before_verify(progress_cb): corre en el hilo de la verificación antes de bajar
@@ -79,44 +91,46 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
     # busy: hay una verificación en curso. pending: hay archivos distintos a los
     # publicados. notified: hash ya avisado. outdated: manifest con el que ya se
     # comparó y el cliente estaba desactualizado. waiting: on_done pendientes.
-    status = {"busy": False, "pending": False, "notified": None, "outdated": None, "waiting": []}
+    status = {"busy": False, "pending": False, "notified": None, "outdated": None, "waiting": [],
+              "phase": ""}
     cache = HashCache(str(hash_cache_file()))
 
     def get_txt(key, default=""):
         lang = state.lang.get()
         return TEXTS.get(lang, TEXTS.get("Spn", {})).get(key, default)
 
-    label_status = CTkLabel(
-        frame1,
-        text=get_txt("status_ready", "Estado: Listo"),
-        wraplength=components_width,
-    )
-    label_status.pack()
-    default_text_color = label_status.cget("text_color")
+    # Una línea: detalle mientras trabaja ("12.0 / 349.0 MB") o el último error
+    label_detail = CTkLabel(frame1, text="", height=16, font=("Arial", 11),
+                            text_color=DETAIL_COLOR, wraplength=components_width)
+    label_detail.pack(pady=(4, 0))
 
-    def show_idle_status():
+    def idle_text():
         if status["pending"]:
-            label_status.configure(text=get_txt("client_update_available", "Hay una actualización del cliente"),
-                                   text_color=PENDING_COLOR)
-        else:
-            label_status.configure(text=get_txt("status_ready", "Estado: Listo"),
-                                   text_color=default_text_color)
+            return get_txt("play_update", "ACTUALIZAR Y JUGAR")
+        return get_txt("play", "JUGAR")
 
-    progress_bar = CTkProgressBar(
-        frame1,
-        width=components_width,
-        progress_color=primary_color,
-        mode="determinate"
-    )
-    progress_bar.set(0)
-    progress_bar.pack(pady=10)
+    def show_idle():
+        if not status["busy"]:
+            btn_play.configure(text=idle_text())
 
-    def update_ui_status(text, progress=None):
+    def set_phase(key, fallback):
+        """Lo que dice Jugar mientras trabaja ("VERIFICANDO 0%")."""
+        status["phase"] = get_txt(key, fallback)
+        update_ui_status(None, 0)
+
+    def update_ui_status(text, progress=None, error=False):
+        """text: detalle (None = no tocarlo). progress: 0..1 en el botón (None = no tocarlo).
+        Se puede llamar desde cualquier hilo."""
         def _update():
-            label_status.configure(text=text, text_color=default_text_color)
+            if text is not None:
+                label_detail.configure(text=text, text_color=PENDING_COLOR if error else DETAIL_COLOR)
             if progress is not None:
-                progress_bar.set(progress)
+                btn_play.set_progress(progress)
+                btn_play.configure(text=f"{status['phase']} {int(progress * 100)}%")
         frame1.after(0, _update)
+
+    def show_error(text):
+        update_ui_status(text, error=True)
 
     def iniciar_update(on_done=None, launcher_first=True, repair=False):
         """repair: leer todos los archivos sin confiar en la caché de hashes
@@ -130,7 +144,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
                                   daemon=True, name="client-verify")
         thread.start()
 
-    def download_all(session, to_download, txt_downloading):
+    def download_all(session, to_download):
         """Baja la lista con progreso por bytes. Devuelve las rutas que fallaron."""
         total_bytes = sum(item.get("size") or 0 for item in to_download) or 1
         done = {"bytes": 0, "shown": 0.0}
@@ -144,10 +158,8 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
                 if not force and now - done["shown"] < PROGRESS_REFRESH_S:
                     return
                 done["shown"] = now
-                update_ui_status(
-                    f"{txt_downloading} ({i + 1}/{n}): {path_norm}\n"
-                    f"{format_mb(done['bytes'])} / {format_mb(total_bytes)}",
-                    min(done["bytes"] / total_bytes, 1.0))
+                update_ui_status(f"{format_mb(done['bytes'])} / {format_mb(total_bytes)}",
+                                 min(done["bytes"] / total_bytes, 1.0))
 
             def on_bytes(k):
                 done["bytes"] += k
@@ -172,24 +184,26 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
 
     def proceso_verificacion(launcher_first, repair=False):
         frame1.after(0, lambda: btn_play.configure(state="disabled"))
-        txt_busy = (get_txt("repairing", "Reparando...") if repair
-                    else get_txt("verifying", "Verificando..."))
-        frame1.after(0, lambda: btn_update.configure(state="disabled", text=txt_busy))
+        if repair:
+            set_phase("repairing_btn", "REPARANDO")
+        else:
+            set_phase("verifying_btn", "VERIFICANDO")
+        update_ui_status("")
         result = RESULT_ERROR
         session = download_session(API_KEY)
         try:
             if game_running():
-                update_ui_status(get_txt("close_game_to_update", "Cerrá el juego para actualizar el cliente."), 0)
+                show_error(get_txt("close_game_to_update", "Cerrá el juego para actualizar el cliente."))
                 result = RESULT_GAME_RUNNING
                 return
             # Primero el launcher: si hay versión nueva se instala y el nuevo sigue con los archivos
             if before_verify and launcher_first:
-                update_ui_status(get_txt("checking_launcher", "Buscando versión nueva del launcher..."), 0)
+                update_ui_status(get_txt("checking_launcher", "Buscando versión nueva del launcher..."))
                 if before_verify(update_ui_status):
                     result = RESULT_LAUNCHER_UPDATE
                     return
 
-            update_ui_status(get_txt("connecting_server", "Conectando con el servidor..."), 0)
+            update_ui_status(get_txt("connecting_server", "Conectando con el servidor..."))
             r = session.get(MANIFEST_URL, timeout=TIMEOUT)
             r.raise_for_status()
             remote_manifest = r.json()
@@ -200,8 +214,6 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             # 1. Comparar (con la caché casi no se leen archivos; al reparar se leen todos)
             if repair:
                 logger.info("Reparar cliente: se recalcula el sha256 de todos los archivos.")
-            txt_verifying_label = (get_txt("repairing_label", "Revisando") if repair
-                                   else get_txt("verifying_label", "Verificando"))
             to_download = []
             fallidos = []
             last = 0.0
@@ -209,8 +221,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
                 now = time.monotonic()
                 if now - last >= PROGRESS_REFRESH_S:
                     last = now
-                    update_ui_status(f"{txt_verifying_label} ({i + 1}/{total}): "
-                                     f"{os.path.normpath(item['path'])}", i / total)
+                    update_ui_status(os.path.normpath(item["path"]), i / total)
                 try:
                     if needs_download(item, cache=cache, force=repair):
                         to_download.append(item)
@@ -222,7 +233,8 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             # 2. Bajar lo distinto
             if to_download:
                 logger.info(f"Archivos a actualizar: {len(to_download)}")
-                fallidos += download_all(session, to_download, get_txt("downloading", "Descargando"))
+                set_phase("downloading_btn", "DESCARGANDO")
+                fallidos += download_all(session, to_download)
                 cache.save()
 
             # 3. Borrar lo que se sacó del cliente publicado
@@ -236,8 +248,8 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             if fallidos:
                 # No se marca como verificado: el cliente NO quedó al día.
                 logger.error(f"Actualización incompleta, {len(fallidos)} archivo(s): {fallidos}")
-                update_ui_status(get_txt("client_update_incomplete", "Error: {n} archivo(s) sin actualizar")
-                                 .format(n=len(fallidos)), 0)
+                show_error(get_txt("client_update_incomplete", "Error: {n} archivo(s) sin actualizar")
+                           .format(n=len(fallidos)))
                 result = RESULT_INCOMPLETE
                 return
 
@@ -247,15 +259,15 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         except PermissionError as e:
             # Windows no deja reemplazar un archivo en uso (por ejemplo Main.dll con el juego abierto)
             logger.error(f"Archivo en uso durante la actualización: {e}")
-            update_ui_status(get_txt("close_game_to_update", "Cerrá el juego para actualizar el cliente."), 0)
+            show_error(get_txt("close_game_to_update", "Cerrá el juego para actualizar el cliente."))
             result = RESULT_GAME_RUNNING
         except requests.exceptions.RequestException as e:
             logger.error(f"Error de red durante la actualización: {e}", exc_info=True)
-            update_ui_status(get_txt("connection_error", "Error de conexión con el servidor"), 0)
+            show_error(get_txt("connection_error", "Error de conexión con el servidor"))
             result = RESULT_OFFLINE
         except Exception as e:
             logger.error(f"Error durante la actualización: {e}", exc_info=True)
-            update_ui_status(f"{get_txt('error', 'Error')}: {e}", 0)
+            show_error(f"{get_txt('error', 'Error')}: {e}")
             result = RESULT_ERROR
         finally:
             session.close()
@@ -270,10 +282,9 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         if result == RESULT_OK:
             status["pending"] = False
         if result != RESULT_LAUNCHER_UPDATE:
-            # Si el launcher se está por reiniciar, los botones quedan bloqueados
-            btn_play.configure(state="normal",
-                               text=f"{get_txt('play', 'JUGAR')}     ")
-            btn_update.configure(state="normal", text=get_txt("repair_btn", "Reparar cliente"))
+            # Si el launcher se está por reiniciar, Jugar queda bloqueado
+            btn_play.set_progress(None)
+            btn_play.configure(state="normal", text=idle_text())
         callbacks, status["waiting"] = status["waiting"], []
         for cb in callbacks:
             try:
@@ -281,31 +292,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             except Exception as e:
                 logger.error(f"Error al terminar la verificación: {e}", exc_info=True)
 
-    # Reparar cliente: secundario (Jugar ya actualiza). Lee todos los archivos sin
-    # la caché, para cuando algo se rompió sin cambiar tamaño ni fecha.
-    btn_update = CTkButton(
-        frame1,
-        text=get_txt("repair_btn", "Reparar cliente"),
-        width=160,
-        height=28,
-        corner_radius=8,
-        font=("Segoe UI", 12),
-        fg_color="transparent",
-        hover_color=primary_color,
-        border_width=1,
-        border_color=primary_color_light,
-        text_color="#d8ccef",
-        text_color_disabled="#8a7aa8",
-        cursor="hand2",
-        command=lambda: iniciar_update(repair=True)
-    )
-    btn_update.pack(pady=(4, 10))
-
-    def update_language_texts(*args):
-        if not status["busy"]:
-            btn_update.configure(text=get_txt("repair_btn", "Reparar cliente"))
-            show_idle_status()
-    state.lang.trace_add("write", update_language_texts)
+    state.lang.trace_add("write", lambda *args: show_idle())
 
     # -------- Chequeo periódico del manifest ----------------
     # Si el manifest no es el último verificado en esta PC, se comparan los
@@ -337,7 +324,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         pending = not up_to_date
         if pending != status["pending"]:
             status["pending"] = pending
-            show_idle_status()
+            show_idle()
         if pending and status["notified"] != remote_hash:
             status["notified"] = remote_hash
             logger.info("Hay una actualización del cliente (archivos distintos a los publicados)")
@@ -374,4 +361,4 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         logger.info("Launcher actualizado desde Reparar/Jugar: se sigue con la verificación del cliente.")
         frame1.after(800, lambda: iniciar_update(on_auto_verify_done, launcher_first=False))
 
-    return UpdatePanel(iniciar_update, lambda: status["busy"], check_now)
+    return UpdatePanel(iniciar_update, lambda: status["busy"], check_now, idle_text)

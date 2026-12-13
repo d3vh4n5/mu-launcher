@@ -101,7 +101,7 @@ def launch_game(server, windowed, resolution, audio, music, volume, lang, btn_pl
             # Si mientras tanto empezó una verificación, el botón lo maneja ella
             if btn_play.cget("text") == txt_launching:
                 txt_play = TEXTS.get(lang, TEXTS["Spn"]).get("play", "JUGAR")
-                btn_play.configure(state="normal", text=f"{txt_play}     ")
+                btn_play.configure(state="normal", text=txt_play)
         root.after(2000, restore_play_button)
 
 def abrir_enlace(event, register_url=None):
