@@ -8,6 +8,7 @@ pisan dos consultas iguales aunque la red esté lenta.
 import threading
 
 from utils.logger import logger
+from utils.ui_thread import ui_queue
 
 
 def run_periodically(widget, interval_ms, work, on_result, first_delay_ms=None, name="periodic"):
@@ -15,7 +16,10 @@ def run_periodically(widget, interval_ms, work, on_result, first_delay_ms=None, 
     Ejecuta work() en segundo plano cada interval_ms y pasa su resultado a
     on_result(result) en el hilo de tk. Si work() falla, on_result recibe None.
     first_delay_ms: cuánto esperar la primera vez (por defecto, interval_ms).
+    Llamar desde el hilo de tk.
     """
+    ui = ui_queue(widget)
+
     def tick():
         threading.Thread(target=worker, daemon=True, name=name).start()
 
@@ -25,10 +29,7 @@ def run_periodically(widget, interval_ms, work, on_result, first_delay_ms=None, 
         except Exception as e:
             logger.error(f"Tarea periódica {name} falló: {e}")
             result = None
-        try:
-            widget.after(0, done, result)
-        except Exception:
-            pass  # la ventana se cerró mientras trabajaba
+        ui.post(done, result)  # el hilo no toca la ventana
 
     def done(result):
         try:

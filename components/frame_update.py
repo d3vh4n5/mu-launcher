@@ -14,6 +14,7 @@ from const.texts import TEXTS
 from utils.state import AppState
 from utils.logger import logger
 from utils.periodic import run_periodically
+from utils.ui_thread import ui_queue
 from services.client_files import (HashCache, ManifestItemError, UnsafePathError, client_matches,
                                    download_session, download_verified, game_running,
                                    needs_download, remove_deleted)
@@ -121,6 +122,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
     # publicados. notified: hash ya avisado. outdated: manifest con el que ya se
     # comparó y el cliente estaba desactualizado. waiting: on_done pendientes.
     runs = VerifyRuns()
+    ui = ui_queue(frame1)  # los hilos de verificación avisan por acá, nunca con after()
     status = {"pending": False, "notified": None, "outdated": None, "waiting": [],
               "phase": ""}
     cache = HashCache(str(hash_cache_file()))
@@ -157,7 +159,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
             if progress is not None:
                 btn_play.set_progress(progress)
                 btn_play.configure(text=f"{status['phase']} {int(progress * 100)}%")
-        frame1.after(0, _update)
+        ui.post(_update)
 
     def show_error(text):
         update_ui_status(text, error=True)
@@ -213,7 +215,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         return fallidos
 
     def proceso_verificacion(launcher_first, repair=False):
-        frame1.after(0, lambda: btn_play.configure(state="disabled"))
+        ui.post(lambda: btn_play.configure(state="disabled"))
         if repair:
             set_phase("repairing_btn", "REPARANDO")
         else:
@@ -302,10 +304,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
         finally:
             session.close()
             cache.save()
-            try:
-                frame1.after(0, finish_verification, result)
-            except Exception:
-                pass  # la ventana se cerró
+            ui.post(finish_verification, result)
 
     def finish_verification(result):
         if result == RESULT_OK:
@@ -387,10 +386,7 @@ def load_frame_update(frame1, state: AppState, btn_play, on_client_update=None,
                 else:
                     remote_hash, up_to_date = result
                     on_done(up_to_date or remote_hash == get_verified_manifest_hash())
-            try:
-                frame1.after(0, done)
-            except Exception:
-                pass  # la ventana se cerró
+            ui.post(done)
         threading.Thread(target=worker, daemon=True, name="client-check-now").start()
 
     if auto_verify:

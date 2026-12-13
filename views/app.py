@@ -31,6 +31,7 @@ from utils.tray import TrayIcon
 from utils.process import listen_for_show_requests
 from utils.launcher_settings import CLOSE_TO_TRAY, tray_hint_shown, set_tray_hint_shown
 from utils.periodic import run_periodically
+from utils.ui_thread import ui_queue
 from utils.logger import logger
 from services.launcher_update_service import (fetch_launcher_info, check_and_update_launcher,
                                               prepare_launcher_update, request_verify_after_update,
@@ -107,6 +108,7 @@ class App():
 
         # Jugar = verificar y actualizar el cliente, y recién después abrir main.exe
         update_panel = {"panel": None}
+        ui = ui_queue(root)  # los hilos de fondo avisan por acá, nunca con root.after()
         play_requested = {"value": False}
 
         def play():
@@ -218,7 +220,7 @@ class App():
             # (y abre el juego si esto empezó con Jugar)
             request_verify_after_update(then_play=play_requested["value"])
             launcher_update["applying"] = True
-            root.after(0, finish_launcher_update, info)
+            ui.post(finish_launcher_update, info)
             return True
 
         after_update = consume_verify_after_update()
@@ -296,10 +298,7 @@ class App():
 
             def worker():
                 info = check_and_update_launcher()
-                try:
-                    root.after(0, finish_launcher_update, info)
-                except Exception:
-                    pass
+                ui.post(finish_launcher_update, info)
 
             threading.Thread(target=worker, daemon=True, name="launcher-update").start()
 

@@ -9,12 +9,14 @@ from const.colors import bg_color, primary_color
 from services.launcher_update_service import check_and_update_launcher
 from updater import trigger_launcher_update
 from utils.logger import logger
+from utils.ui_thread import ui_queue
 from views.app import App
 
 
 class StartupWindow:
     def __init__(self):
         self.window = ctk.CTk()
+        self._ui = ui_queue(self.window)  # el hilo del chequeo avisa por acá
         self.window.title("Mu Campana")
         self.window.geometry("320x150")
         self.window.resizable(False, False)
@@ -65,7 +67,7 @@ class StartupWindow:
                 self.progress_bar.configure(mode="determinate")
                 self.progress_bar.set(progress)
 
-        self.window.after(0, update_ui)
+        self._ui.post(update_ui)
 
     def start(self):
         threading.Thread(target=self._check_updates, daemon=True).start()
@@ -76,7 +78,7 @@ class StartupWindow:
             print("[launcher] Iniciando chequeo de actualización...")
 
         launcher_info = check_and_update_launcher(self.update_progress)
-        self.window.after(0, self._finish_startup, launcher_info)
+        self._ui.post(self._finish_startup, launcher_info)
 
     def _finish_startup(self, launcher_info):
         new_launcher_path = launcher_info.get("_new_launcher_path") if launcher_info else None
