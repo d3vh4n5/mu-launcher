@@ -166,6 +166,48 @@ class HashCacheTest(unittest.TestCase):
         self.assertEqual(HashCache(cache_path).sha256(self.file), hashlib.sha256(b"hola").hexdigest())
 
 
+class GameOptionsStateTest(unittest.TestCase):
+    """Usuario (ID) y colores (ColorDepth) del registro del juego, como el launcher viejo."""
+
+    def setUp(self):
+        import tkinter
+        from utils import state as st
+        self.st = st
+        self.root = tkinter.Tk()
+        self.root.withdraw()
+        self.values = {}
+        self.written = []
+        self._orig = (st.get_registry_value, st.set_reg_dword)
+        st.get_registry_value = lambda k: self.values.get(k, False)
+        st.set_reg_dword = lambda name, value, reg_type="REG_DWORD": self.written.append((name, value, reg_type))
+
+    def tearDown(self):
+        self.st.get_registry_value, self.st.set_reg_dword = self._orig
+        self.root.destroy()
+
+    def test_lee_usuario_y_colores(self):
+        self.values.update({"ID": "juan", "ColorDepth": 0})
+        state = self.st.AppState()
+        self.assertEqual(state.user_id.get(), "juan")
+        self.assertEqual(state.color_depth.get(), 16)
+        self.values.clear()
+        state = self.st.AppState()
+        self.assertEqual(state.user_id.get(), "")
+        self.assertEqual(state.color_depth.get(), 32)
+
+    def test_guarda_usuario_recortado_y_colores(self):
+        state = self.st.AppState()
+        state.user_id.set("  juan  ")
+        state.color_depth.set(16)
+        state.save_all()
+        self.assertIn(("ID", "juan", "REG_SZ"), self.written)
+        self.assertIn(("ColorDepth", 0, "REG_DWORD"), self.written)
+        self.written.clear()
+        state.color_depth.set(32)
+        state.save_all()
+        self.assertIn(("ColorDepth", 1, "REG_DWORD"), self.written)
+
+
 class FakeResponse:
     def __init__(self, status, body):
         self.status_code = status

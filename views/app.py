@@ -185,7 +185,7 @@ class App():
             fg_color=primary_color,
             anchor=tkinter.CENTER,
             cursor="hand2",
-            command=lambda: Options(state, root) # Abrir ventana de opciones
+            command=lambda: Options(state, root, on_repair=lambda: update_panel["panel"].repair())
         )
         # El truco: lo desplazamos a la izquierda para "esconder" su redondeo en el borde del frame
         btn_cfg.place(x=-15, y=0) 

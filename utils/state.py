@@ -24,6 +24,12 @@ class AppState:
         self.lang = StringVar(
             value=val_reg if val_reg in ["Spn", "Eng", "Por"] else "Eng"
         )
+        # Usuario que main.exe completa al iniciar sesión, y colores (0 = 16 bits, 1 = 32 bits)
+        user = get_registry_value("ID")
+        self.user_id = StringVar(value=user if isinstance(user, str) else "")
+        # get_registry_value devuelve False si no existe (y False == 0): sin valor, 32 bits
+        depth = get_registry_value("ColorDepth")
+        self.color_depth = IntVar(value=16 if type(depth) is int and depth == 0 else 32)
         # Qué hace la X de la ventana: "tray" (bandeja) o "exit" (cerrar)
         self.close_action = StringVar(value=get_close_action())
 
@@ -55,6 +61,12 @@ class AppState:
             val = self.volume.get()
         set_reg_dword("VolumeLevel", int(val))
 
+    def save_user_id(self):
+        set_reg_dword("ID", self.user_id.get().strip(), "REG_SZ")
+
+    def save_color_depth(self):
+        set_reg_dword("ColorDepth", 0 if self.color_depth.get() == 16 else 1)
+
     def save_lang(self):
         set_reg_dword("LangSelection", self.lang.get(), "REG_SZ")
     
@@ -69,4 +81,6 @@ class AppState:
         self.save_music()
         self.save_volume()
         self.save_lang()
+        self.save_user_id()
+        self.save_color_depth()
         self.save_close_action()
