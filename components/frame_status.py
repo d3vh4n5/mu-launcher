@@ -18,7 +18,7 @@ from tkinter import Frame, Label
 from const.config import app_width, components_width, STATUS_REFRESH_MS
 from const.texts import TEXTS
 from services.api_service import ServerService
-from utils.event_schedule import corrected_now, format_wait, parse_status, upcoming
+from utils.event_schedule import corrected_now, format_wait, is_stale, parse_status, upcoming
 from utils.periodic import run_periodically
 from utils.state import AppState
 
@@ -33,6 +33,9 @@ OFFLINE_FG = "#ff4d4d"
 LIVE_FG = "#ffa500"
 WAIT_WIDTH = 96  # px reservados a la derecha para "en 1 h 12 min" / "¡En curso!"
 REDRAW_MS = 30 * 1000
+# Sin respuestas buenas por más de 3 consultas seguidas, se deja de mostrar lo
+# último ("Online" de hace horas engaña justo cuando el VPS se cayó)
+MAX_AGE_SECONDS = 3 * STATUS_REFRESH_MS / 1000
 ROW_PADX = (app_width - components_width) // 2
 
 
@@ -123,6 +126,8 @@ def load_frame_status(parent, state: AppState):
                   anchor="e").place(relx=1.0, rely=0.5, anchor="e", width=WAIT_WIDTH)
 
     def render():
+        if is_stale(last["received_at"], datetime.now(timezone.utc), MAX_AGE_SECONDS):
+            last.update(data=None, received_at=None, status="error")
         now = now_utc()
         render_header(now)
         render_events(now)

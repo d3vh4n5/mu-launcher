@@ -54,6 +54,13 @@ def corrected_now(server_time_iso, received_at, local_now):
     return server + (local_now - received_at)
 
 
+def is_stale(received_at, local_now, max_age_seconds):
+    """La última respuesta buena es más vieja que el tope (la API dejó de responder)."""
+    if received_at is None:
+        return False
+    return (local_now - received_at).total_seconds() > max_age_seconds
+
+
 def upcoming(events, now, limit=3):
     """
     Los próximos inicios entre todos los eventos: [(evento, inicio, en_curso)].

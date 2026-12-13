@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from utils.event_schedule import corrected_now, format_wait, parse_status, upcoming
+from utils.event_schedule import corrected_now, format_wait, is_stale, parse_status, upcoming
 
 
 def utc(text):
@@ -77,6 +77,20 @@ class ParseStatusTest(unittest.TestCase):
         parsed = parse_status(data)
         self.assertEqual(parsed["players"], None)
         self.assertEqual([e["id"] for e in parsed["events"]], ["bc"])
+
+
+class IsStaleTest(unittest.TestCase):
+    T0 = datetime(2026, 12, 12, 21, 0, tzinfo=timezone.utc)
+
+    def test_respuesta_reciente_no_es_vieja(self):
+        self.assertFalse(is_stale(self.T0, self.T0 + timedelta(minutes=2), 180))
+
+    def test_sin_respuestas_nuevas_pasado_el_tope_es_vieja(self):
+        # La API dejó de responder: no se puede seguir diciendo "Online"
+        self.assertTrue(is_stale(self.T0, self.T0 + timedelta(minutes=3, seconds=1), 180))
+
+    def test_sin_respuesta_nunca_es_vieja(self):
+        self.assertFalse(is_stale(None, self.T0, 180))
 
 
 if __name__ == "__main__":
