@@ -26,6 +26,12 @@ EXCLUDE_EXTENSIONS = {".log", ".dmp"}
 # (ahora va en Data/Launcher/updater.exe).
 EXCLUDE_PATHS = {"updater.exe"}
 
+# Archivos de git: el cliente es un repo, pero esto no se distribuye nunca
+# (el servidor no sirve archivos con punto: el launcher recibía 404). No son
+# opcionales como las exclusiones de la pestaña, y en modo espejo se borran
+# del servidor si se publicaron antes.
+GIT_FILES = {".gitignore", ".gitattributes", ".gitmodules", ".gitkeep"}
+
 LAUNCHER_EXE = "launcher.exe"
 
 
@@ -48,6 +54,7 @@ def is_excluded(rel_path, exclude_dirs, exclude_files):
     return (
         any(part in _lower(exclude_dirs) for part in parts[:-1])
         or name in _lower(exclude_files)
+        or name in GIT_FILES
         or os.path.splitext(name)[1] in EXCLUDE_EXTENSIONS
         or rel_path.casefold() in EXCLUDE_PATHS
     )
@@ -82,7 +89,8 @@ def build_manifest(files, version):
 def diff_plan(local, remote, mirror, exclude_dirs, exclude_files):
     """Qué hay que subir y borrar para que el servidor quede como la carpeta local.
 
-    delete solo en modo espejo, y nunca launcher.exe ni lo excluido.
+    delete solo en modo espejo, y nunca launcher.exe ni lo excluido (salvo los
+    archivos de git, que no deberían estar publicados).
     """
     remote_by_key = {item["path"].casefold(): item for item in remote}
     local_keys = set()
@@ -103,6 +111,9 @@ def diff_plan(local, remote, mirror, exclude_dirs, exclude_files):
     if mirror:
         for key, item in remote_by_key.items():
             if key in local_keys or key == LAUNCHER_EXE:
+                continue
+            if key.rsplit("/", 1)[-1] in GIT_FILES:
+                delete.append(item["path"])
                 continue
             if is_excluded(item["path"], exclude_dirs, exclude_files):
                 continue
